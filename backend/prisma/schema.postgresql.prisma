@@ -20,7 +20,9 @@ model User {
   isVerified      Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  landCoinBalance Float    @default(10000000)
 
+  // Relationships
   ownedProperties           Property[]                 @relation("CurrentOwner")
   previousProperties        Property[]                 @relation("PreviousOwner")
   applications              RegistrationApplication[]  @relation("Applicant")
@@ -30,6 +32,9 @@ model User {
   registrarReviews          RegistrarReview[]          @relation("RegistrarReviews")
   notifications             Notification[]
   auditLogs                 AuditLog[]                 @relation("UserAuditLogs")
+  disputesRaised            PropertyDispute[]          @relation("Complainant")
+  sentCoinTransactions      LandCoinTransaction[]      @relation("SentCoinTxs")
+  receivedCoinTransactions  LandCoinTransaction[]      @relation("ReceivedCoinTxs")
 
   @@index([email])
   @@index([role])
@@ -39,7 +44,7 @@ model Property {
   id                    String   @id @default(uuid())
   applicationRef        String?
   propertyTitle         String
-  jurisdictionKey       String   @unique
+  jurisdictionKey       String   @unique // Normalized: STATE-DIST-TALUK-VLG-SURVEY-SUBDIV
   state                 String   @default("Karnataka")
   district              String
   taluk                 String
@@ -47,8 +52,10 @@ model Property {
   surveyNumber          String
   subdivisionNumber     String?
   area                  Float
-  areaUnit              String   @default("Acres")
-  propertyType          String
+  areaUnit              String   @default("Acres") // Acres, SqFt, Guntas
+  propertyType          String   // Agricultural, Residential, Commercial, Industrial
+  askingPrice           Float?
+  isListedForSale       Boolean @default(false)
   locationDesc          String
   registeredOwnerId     String
   registeredOwner       User     @relation("CurrentOwner", fields: [registeredOwnerId], references: [id])
@@ -57,8 +64,8 @@ model Property {
   currentOwnerWallet    String?
   blockchainTxHash      String?
   blockNumber           Int?
-  status                String   @default("ACTIVE")
-  fraudRiskLevel        String   @default("LOW_RISK")
+  status                String   @default("ACTIVE") // PENDING_REVIEW, ACTIVE, FLAGGED_DISPUTED, DEACTIVATED
+  fraudRiskLevel        String   @default("LOW_RISK") // LOW_RISK, MEDIUM_RISK, HIGH_RISK, CRITICAL_CONFLICT
   isDisputed            Boolean  @default(false)
   disputeReason         String?
   latestDocumentHash    String?
@@ -66,12 +73,14 @@ model Property {
   registeredAt          DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
+  // Relationships
   documents             PropertyDocument[]
   ownershipRecords      OwnershipRecord[]
   transferRequests      OwnershipTransferRequest[]
   fraudAlerts           FraudAlert[]
   blockchainTxs         BlockchainTransaction[]
   registrationApps      RegistrationApplication[]
+  disputes              PropertyDispute[]
 
   @@index([jurisdictionKey])
   @@index([district, taluk, village])
@@ -82,13 +91,13 @@ model Property {
 
 model RegistrationApplication {
   id                    String   @id @default(uuid())
-  applicationId         String   @unique
+  applicationId         String   @unique // e.g. "APP-2026-KA-0012"
   propertyId            String?
   property              Property? @relation(fields: [propertyId], references: [id])
   applicantId           String
   applicant             User     @relation("Applicant", fields: [applicantId], references: [id])
   propertyTitle         String
-  jurisdictionKey       String
+  jurisdictionKey       String   // Normalized
   state                 String   @default("Karnataka")
   district              String
   taluk                 String
@@ -100,13 +109,15 @@ model RegistrationApplication {
   propertyType          String
   locationDesc          String
   previousRegistrationRef String?
-  status                String   @default("PENDING_REVIEW")
+  status                String   @default("PENDING_REVIEW") // PENDING_REVIEW, UNDER_INVESTIGATION, APPROVED, REJECTED
+  isListedForSale       Boolean  @default(false)
+  askingPrice           Float?
   rejectionReason       String?
   registrarNotes        String?
-  fraudRiskLevel        String   @default("LOW_RISK")
-  fraudRiskScore        Int      @default(0)
-  duplicateStatus       String   @default("NO_CONFLICT_FOUND")
-  conflictDetails       String?
+  fraudRiskLevel        String   @default("LOW_RISK") // LOW_RISK, MEDIUM_RISK, HIGH_RISK, CRITICAL_CONFLICT
+  fraudRiskScore        Int      @default(0) // 0 - 100
+  duplicateStatus       String   @default("NO_CONFLICT_FOUND") // NO_CONFLICT_FOUND, POSSIBLE_DUPLICATE, CONFIRMED_SYSTEM_RECORD_CONFLICT, MANUAL_REVIEW_REQUIRED
+  conflictDetails       String?  // JSON or text explanation
   blockchainTxHash      String?
   blockNumber           Int?
   receiptUrl            String?
@@ -114,6 +125,13 @@ model RegistrationApplication {
   reviewedAt            DateTime?
   updatedAt             DateTime @updatedAt
 
+  // Simulated Government Verification
+  governmentVerificationStatus String  @default("NOT_CHECKED")
+  bhoomiVerificationStatus     String?
+  bhoomiVerificationDetails    String?
+  kaveriValuationDetails       String?
+
+  // Relationships
   documents             PropertyDocument[]
   fraudAlerts           FraudAlert[]
   registrarReviews      RegistrarReview[]
@@ -130,15 +148,15 @@ model PropertyDocument {
   property              Property? @relation(fields: [propertyId], references: [id])
   applicationId         String?
   application           RegistrationApplication? @relation(fields: [applicationId], references: [id])
-  documentType          String
+  documentType          String   // LandDeed, SurveyMap, IdentityProof, EncumbranceCert, SaleAgreement
   fileName              String
   storedPath            String?
   mimeType              String
   fileSize              Int
-  sha256Hash            String
-  ipfsCID               String
+  sha256Hash            String   // 64-char hex SHA-256
+  ipfsCID               String   // IPFS hash / CID
   ipfsGatewayUrl        String?
-  ipfsProvider          String   @default("LOCAL_ADAPTER")
+  ipfsProvider          String   @default("LOCAL_ADAPTER") // PINATA, WEB3_STORAGE, LOCAL_ADAPTER
   isEncrypted           Boolean  @default(false)
   isVerified            Boolean  @default(true)
   verificationNotes     String?
@@ -173,7 +191,7 @@ model OwnershipRecord {
 
 model OwnershipTransferRequest {
   id                    String   @id @default(uuid())
-  requestId             String   @unique
+  requestId             String   @unique // e.g. "TRQ-2026-KA-0089"
   propertyId            String
   property              Property @relation(fields: [propertyId], references: [id])
   sellerId              String
@@ -182,7 +200,7 @@ model OwnershipTransferRequest {
   buyer                 User     @relation("Buyer", fields: [buyerId], references: [id])
   buyerWallet           String
   agreedPrice           Float?
-  status                String   @default("PENDING_BUYER_ACCEPTANCE")
+  status                String   @default("PENDING_BUYER_ACCEPTANCE") // PENDING_BUYER_ACCEPTANCE, PENDING_REGISTRAR_REVIEW, UNDER_INVESTIGATION, APPROVED_EXECUTED, REJECTED, CANCELLED
   rejectionReason       String?
   fraudRiskLevel        String   @default("LOW_RISK")
   fraudRiskScore        Int      @default(0)
@@ -192,11 +210,19 @@ model OwnershipTransferRequest {
   blockchainTxHash      String?
   blockNumber           Int?
   receiptUrl            String?
+  paymentStatus         String   @default("NOT_REQUIRED") // NOT_REQUIRED, AWAITING_PAYMENT, PAYMENT_LOCKED, AWAITING_REGISTRAR_APPROVAL, COMPLETED, REFUNDED
+  paymentTxHash         String?
+  escrowReleaseTxHash   String?
+  escrowRefundTxHash    String?
+  escrowAmount          Float?
+  paymentConfirmedAt    DateTime?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
+  // Relationships
   fraudAlerts           FraudAlert[]
   registrarReviews      RegistrarReview[]
+  landCoinTransactions  LandCoinTransaction[]
 
   @@index([requestId])
   @@index([propertyId])
@@ -209,15 +235,15 @@ model BlockchainTransaction {
   id                    String   @id @default(uuid())
   txHash                String   @unique
   blockNumber           Int
-  eventType             String
+  eventType             String   // LandRegistered, OwnershipTransferred, RegistrationFlagged, StatusChanged
   propertyId            String?
   property              Property? @relation(fields: [propertyId], references: [id])
   senderAddress         String
   contractAddress       String
   gasUsed               String?
-  status                String   @default("CONFIRMED")
+  status                String   @default("CONFIRMED") // CONFIRMED, FAILED
   timestamp             DateTime @default(now())
-  details               String?
+  details               String?  // JSON stringified payload
 
   @@index([txHash])
   @@index([propertyId])
@@ -226,18 +252,18 @@ model BlockchainTransaction {
 
 model FraudAlert {
   id                    String   @id @default(uuid())
-  alertId               String   @unique
+  alertId               String   @unique // e.g. "ALT-2026-0034"
   propertyId            String?
   property              Property? @relation(fields: [propertyId], references: [id])
   applicationId         String?
   application           RegistrationApplication? @relation(fields: [applicationId], references: [id])
   transferRequestId     String?
   transferRequest       OwnershipTransferRequest? @relation(fields: [transferRequestId], references: [id])
-  alertType             String
-  severity              String
+  alertType             String   // DUPLICATE_IDENTIFIER, MULTIPLE_SALE_ATTEMPT, UNAUTHORIZED_SELLER, REUSED_DOCUMENT_HASH, DOCUMENT_INTEGRITY_MISMATCH, DISPUTED_TRANSFER_ATTEMPT
+  severity              String   // LOW, MEDIUM, HIGH, CRITICAL
   detectionReason       String
   riskScoreImpact       Int      @default(25)
-  status                String   @default("OPEN")
+  status                String   @default("OPEN") // OPEN, UNDER_REVIEW, RESOLVED, DISMISSED
   assignedRegistrarId   String?
   assignedRegistrar     User?    @relation("AssignedRegistrar", fields: [assignedRegistrarId], references: [id])
   resolutionNotes       String?
@@ -260,12 +286,12 @@ model RegistrarReview {
   transferRequest       OwnershipTransferRequest? @relation(fields: [transferRequestId], references: [id])
   registrarId           String
   registrar             User     @relation("RegistrarReviews", fields: [registrarId], references: [id])
-  decision              String
+  decision              String   // APPROVED, REJECTED, FLAGGED_FOR_INVESTIGATION
   reason                String
-  verifiedSurveyRecord  Boolean  @default(true)
-  verifiedDeedMatch     Boolean  @default(true)
-  verifiedIpfsHash      Boolean  @default(true)
   createdAt             DateTime @default(now())
+  verifiedSurveyRecord  Boolean @default(false)
+  verifiedDeedMatch     Boolean @default(false)
+  verifiedIpfsHash      Boolean @default(false)
 
   @@index([registrarId])
   @@index([decision])
@@ -276,8 +302,8 @@ model AuditLog {
   actorId               String?
   actor                 User?    @relation("UserAuditLogs", fields: [actorId], references: [id])
   actorRole             String   @default("SYSTEM")
-  action                String
-  affectedRecordType    String
+  action                String   // USER_LOGIN, REGISTRATION_SUBMITTED, REGISTRATION_APPROVED, TRANSFER_INITIATED, TRANSFER_CONFIRMED, FRAUD_ALERT_TRIGGERED, etc.
+  affectedRecordType    String   // Property, RegistrationApplication, TransferRequest, Document, User
   affectedRecordId      String?
   reason                String?
   ipAddress             String?  @default("127.0.0.1")
@@ -296,7 +322,7 @@ model Notification {
   user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title                 String
   message               String
-  type                  String   @default("INFO")
+  type                  String   @default("INFO") // INFO, WARNING, SUCCESS, ALERT
   isRead                Boolean  @default(false)
   link                  String?
   createdAt             DateTime @default(now())
@@ -308,13 +334,71 @@ model Notification {
 model VerificationRequest {
   id                    String   @id @default(uuid())
   verificationId        String   @unique
-  searchType            String
+  searchType            String   // SURVEY_NUMBER, PROPERTY_ID, JURISDICTION_KEY, TX_HASH
   queryValue            String
-  resultStatus          String
-  verificationDetails   String?
+  resultStatus          String   // RECORD_VERIFIED_AGAINST_SYSTEM, RECORD_NOT_FOUND, DOCUMENT_HASH_MISMATCH, CONFLICTING_RECORD_DETECTED, REGISTRATION_PENDING, RECORD_DISPUTED_OR_FROZEN
+  verificationDetails   String?  // JSON formatted details
   ipAddress             String?  @default("127.0.0.1")
   verifiedAt            DateTime @default(now())
 
   @@index([verificationId])
   @@index([queryValue])
+}
+
+model PropertyDispute {
+  id                    String   @id @default(uuid())
+  disputeId             String   @unique // e.g. "DSP-2026-KA-0012"
+  propertyId            String
+  property              Property @relation(fields: [propertyId], references: [id])
+  complainantId         String
+  complainant           User     @relation("Complainant", fields: [complainantId], references: [id])
+  disputeType           String   // BOUNDARY_OVERLAP, FRAUDULENT_DEED, INHERITANCE_CLAIM, ENCUMBRANCE, ILLEGAL_ENCROACHMENT
+  title                 String
+  description           String
+  evidenceFileName      String?
+  evidenceHash          String?
+  evidenceIpfsCID       String?
+  status                String   @default("PENDING") // PENDING, UNDER_REVIEW, RESOLVED, REJECTED, ESCALATED_LEGAL
+  registrarNotes        String?
+  ownerResponse         String?
+  ownerResponseDocCID   String?
+  ownerResponseDocHash  String?
+  ownerResponseAt       DateTime?
+  responderId           String?
+  escalationDetails     String?
+  isEscalated           Boolean  @default(false)
+  blockchainTxHash      String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([disputeId])
+  @@index([propertyId])
+  @@index([complainantId])
+  @@index([status])
+}
+
+model LandCoinTransaction {
+  id                    String   @id @default(uuid())
+  txHash                String   @unique
+  fromUserId            String?
+  fromUser              User?    @relation("SentCoinTxs", fields: [fromUserId], references: [id])
+  toUserId              String?
+  toUser                User?    @relation("ReceivedCoinTxs", fields: [toUserId], references: [id])
+  fromWallet            String
+  toWallet              String
+  amount                Float
+  transferRequestId     String?
+  transferRequest       OwnershipTransferRequest? @relation(fields: [transferRequestId], references: [id])
+  propertyId            String?
+  txType                String   // FAUCET_MINT, ESCROW_DEPOSIT, ESCROW_RELEASE, ESCROW_REFUND, DIRECT_TRANSFER
+  status                String   @default("CONFIRMED") // CONFIRMED, PENDING, FAILED
+  note                  String?
+  blockNumber           Int?
+  createdAt             DateTime @default(now())
+
+  @@index([txHash])
+  @@index([fromWallet])
+  @@index([toWallet])
+  @@index([transferRequestId])
+  @@index([txType])
 }

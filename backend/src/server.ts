@@ -14,11 +14,49 @@ if (!fs.existsSync(config.uploadDir)) {
 }
 
 // Middleware
+const isProduction = config.nodeEnv === "production";
+const allowedOrigins = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:5000",
+  "http://127.0.0.1:5000",
+  config.clientUrl,
+  process.env.RENDER_EXTERNAL_URL,
+].filter(Boolean) as string[];
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow all origins (local dev, cloud hosting, local tunnels, and mobile PWA apps)
-      callback(null, true);
+      // Allow requests with no origin (e.g., mobile apps, curl, server-to-server, or same-origin SPA)
+      if (!origin) {
+        return callback(null, true);
+      }
+
+      // In development mode, allow localhost and local subnet addresses
+      if (!isProduction) {
+        if (
+          origin.startsWith("http://localhost:") ||
+          origin.startsWith("http://127.0.0.1:") ||
+          origin.startsWith("http://192.168.") ||
+          origin.startsWith("http://10.") ||
+          origin.startsWith("http://172.")
+        ) {
+          return callback(null, true);
+        }
+      }
+
+      // In production mode, strictly allow configured domains (CLIENT_URL, RENDER_EXTERNAL_URL, or localhost)
+      const isAllowed = allowedOrigins.some((allowed) => {
+        const cleanAllowed = allowed.replace(/\/+$/, "");
+        const cleanOrigin = origin.replace(/\/+$/, "");
+        return cleanAllowed === cleanOrigin;
+      });
+
+      if (isAllowed) {
+        callback(null, true);
+      } else {
+        callback(new Error(`CORS blocked: Origin ${origin} not permitted.`));
+      }
     },
     credentials: true,
   })
