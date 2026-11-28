@@ -20,9 +20,9 @@
     "dev": "node start.js",
     "dev:chain": "node start.js --chain",
     "dev:concurrently": "concurrently -n \"CHAIN,API,WEB\" -c \"yellow,blue,green\" \"npm run node:blockchain\" \"npm run start:backend\" \"npm run start:frontend\"",
-    "build:backend": "cd backend && npm run build",
-    "build:frontend": "cd frontend && npm run build",
-    "build": "cd backend && npm run build && cd ../frontend && npm run build",
+    "build:backend": "cd backend && npm install && npx prisma generate && npm run build",
+    "build:frontend": "cd frontend && npm install && npm run build",
+    "build": "cd backend && npm install && npx prisma generate && npm run build && cd ../frontend && npm install && npm run build",
     "start": "cd backend && node dist/server.js",
     "tunnel": "npx --yes localtunnel --port 5000"
   },
