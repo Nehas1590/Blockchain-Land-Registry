@@ -1,0 +1,45 @@
+{
+  "name": "blockchain-land-registry",
+  "version": "1.0.0",
+  "description": "Blockchain-Based Land Registration and Fraud Detection Using IPFS",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install && cd smart-contracts && npm install && cd ../backend && npm install && cd ../frontend && npm install",
+    "compile:contracts": "cd smart-contracts && npx hardhat compile",
+    "test:contracts": "cd smart-contracts && npx hardhat test",
+    "deploy:contracts": "cd smart-contracts && npx hardhat run scripts/deploy.ts --network localhost",
+    "node:blockchain": "cd smart-contracts && npx hardhat node",
+    "db:generate": "cd backend && npx prisma generate",
+    "db:push": "cd backend && npx prisma db push",
+    "db:seed": "cd backend && npx ts-node prisma/seed.ts",
+    "db:setup": "cd backend && npx prisma db push && npx ts-node prisma/seed.ts",
+    "test:backend": "cd backend && npm test",
+    "test:scenarios": "cd backend && npm run test:scenarios",
+    "start:backend": "cd backend && npm run dev",
+    "start:frontend": "cd frontend && npm run dev",
+    "dev": "node start.js",
+    "dev:chain": "node start.js --chain",
+    "dev:concurrently": "concurrently -n \"CHAIN,API,WEB\" -c \"yellow,blue,green\" \"npm run node:blockchain\" \"npm run start:backend\" \"npm run start:frontend\"",
+    "build:backend": "cd backend && npm run build",
+    "build:frontend": "cd frontend && npm run build",
+    "build": "cd backend && npm run build && cd ../frontend && npm run build",
+    "start": "cd backend && node dist/server.js",
+    "tunnel": "npx --yes localtunnel --port 5000"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "keywords": [
+    "blockchain",
+    "ethereum",
+    "solidity",
+    "land-registry",
+    "ipfs",
+    "fraud-detection",
+    "react",
+    "express",
+    "prisma"
+  ],
+  "author": "Engineering Team",
+  "license": "MIT"
+}

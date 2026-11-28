@@ -1,0 +1,320 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id              String   @id @default(uuid())
+  fullName        String
+  email           String   @unique
+  passwordHash    String
+  role            String   // LANDOWNER, BUYER, REGISTRAR, ADMIN
+  walletAddress   String?  @unique
+  phone           String?
+  jurisdiction    String?  // e.g. "Karnataka", "Bengaluru Urban"
+  isActive        Boolean  @default(true)
+  isVerified      Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  ownedProperties           Property[]                 @relation("CurrentOwner")
+  previousProperties        Property[]                 @relation("PreviousOwner")
+  applications              RegistrationApplication[]  @relation("Applicant")
+  transfersAsSeller         OwnershipTransferRequest[] @relation("Seller")
+  transfersAsBuyer          OwnershipTransferRequest[] @relation("Buyer")
+  assignedAlerts            FraudAlert[]               @relation("AssignedRegistrar")
+  registrarReviews          RegistrarReview[]          @relation("RegistrarReviews")
+  notifications             Notification[]
+  auditLogs                 AuditLog[]                 @relation("UserAuditLogs")
+
+  @@index([email])
+  @@index([role])
+}
+
+model Property {
+  id                    String   @id @default(uuid())
+  applicationRef        String?
+  propertyTitle         String
+  jurisdictionKey       String   @unique
+  state                 String   @default("Karnataka")
+  district              String
+  taluk                 String
+  village               String
+  surveyNumber          String
+  subdivisionNumber     String?
+  area                  Float
+  areaUnit              String   @default("Acres")
+  propertyType          String
+  locationDesc          String
+  registeredOwnerId     String
+  registeredOwner       User     @relation("CurrentOwner", fields: [registeredOwnerId], references: [id])
+  previousOwnerId       String?
+  previousOwner         User?    @relation("PreviousOwner", fields: [previousOwnerId], references: [id])
+  currentOwnerWallet    String?
+  blockchainTxHash      String?
+  blockNumber           Int?
+  status                String   @default("ACTIVE")
+  fraudRiskLevel        String   @default("LOW_RISK")
+  isDisputed            Boolean  @default(false)
+  disputeReason         String?
+  latestDocumentHash    String?
+  latestIpfsCID         String?
+  registeredAt          DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  documents             PropertyDocument[]
+  ownershipRecords      OwnershipRecord[]
+  transferRequests      OwnershipTransferRequest[]
+  fraudAlerts           FraudAlert[]
+  blockchainTxs         BlockchainTransaction[]
+  registrationApps      RegistrationApplication[]
+
+  @@index([jurisdictionKey])
+  @@index([district, taluk, village])
+  @@index([surveyNumber])
+  @@index([registeredOwnerId])
+  @@index([status])
+}
+
+model RegistrationApplication {
+  id                    String   @id @default(uuid())
+  applicationId         String   @unique
+  propertyId            String?
+  property              Property? @relation(fields: [propertyId], references: [id])
+  applicantId           String
+  applicant             User     @relation("Applicant", fields: [applicantId], references: [id])
+  propertyTitle         String
+  jurisdictionKey       String
+  state                 String   @default("Karnataka")
+  district              String
+  taluk                 String
+  village               String
+  surveyNumber          String
+  subdivisionNumber     String?
+  area                  Float
+  areaUnit              String   @default("Acres")
+  propertyType          String
+  locationDesc          String
+  previousRegistrationRef String?
+  status                String   @default("PENDING_REVIEW")
+  rejectionReason       String?
+  registrarNotes        String?
+  fraudRiskLevel        String   @default("LOW_RISK")
+  fraudRiskScore        Int      @default(0)
+  duplicateStatus       String   @default("NO_CONFLICT_FOUND")
+  conflictDetails       String?
+  blockchainTxHash      String?
+  blockNumber           Int?
+  receiptUrl            String?
+  submittedAt           DateTime @default(now())
+  reviewedAt            DateTime?
+  updatedAt             DateTime @updatedAt
+
+  documents             PropertyDocument[]
+  fraudAlerts           FraudAlert[]
+  registrarReviews      RegistrarReview[]
+
+  @@index([applicationId])
+  @@index([jurisdictionKey])
+  @@index([applicantId])
+  @@index([status])
+}
+
+model PropertyDocument {
+  id                    String   @id @default(uuid())
+  propertyId            String?
+  property              Property? @relation(fields: [propertyId], references: [id])
+  applicationId         String?
+  application           RegistrationApplication? @relation(fields: [applicationId], references: [id])
+  documentType          String
+  fileName              String
+  storedPath            String?
+  mimeType              String
+  fileSize              Int
+  sha256Hash            String
+  ipfsCID               String
+  ipfsGatewayUrl        String?
+  ipfsProvider          String   @default("LOCAL_ADAPTER")
+  isEncrypted           Boolean  @default(false)
+  isVerified            Boolean  @default(true)
+  verificationNotes     String?
+  uploadedAt            DateTime @default(now())
+
+  @@index([sha256Hash])
+  @@index([ipfsCID])
+  @@index([propertyId])
+  @@index([applicationId])
+}
+
+model OwnershipRecord {
+  id                    String   @id @default(uuid())
+  propertyId            String
+  property              Property @relation(fields: [propertyId], references: [id])
+  fromOwnerId           String?
+  toOwnerId             String
+  fromWallet            String?
+  toWallet              String
+  transferRequestId     String?
+  blockchainTxHash      String
+  blockNumber           Int?
+  documentHash          String
+  ipfsCID               String
+  transactionRef        String?
+  recordedAt            DateTime @default(now())
+
+  @@index([propertyId])
+  @@index([blockchainTxHash])
+  @@index([toOwnerId])
+}
+
+model OwnershipTransferRequest {
+  id                    String   @id @default(uuid())
+  requestId             String   @unique
+  propertyId            String
+  property              Property @relation(fields: [propertyId], references: [id])
+  sellerId              String
+  seller                User     @relation("Seller", fields: [sellerId], references: [id])
+  buyerId               String
+  buyer                 User     @relation("Buyer", fields: [buyerId], references: [id])
+  buyerWallet           String
+  agreedPrice           Float?
+  status                String   @default("PENDING_BUYER_ACCEPTANCE")
+  rejectionReason       String?
+  fraudRiskLevel        String   @default("LOW_RISK")
+  fraudRiskScore        Int      @default(0)
+  conflictExplanation   String?
+  agreementDocHash      String?
+  agreementCID          String?
+  blockchainTxHash      String?
+  blockNumber           Int?
+  receiptUrl            String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  fraudAlerts           FraudAlert[]
+  registrarReviews      RegistrarReview[]
+
+  @@index([requestId])
+  @@index([propertyId])
+  @@index([sellerId])
+  @@index([buyerId])
+  @@index([status])
+}
+
+model BlockchainTransaction {
+  id                    String   @id @default(uuid())
+  txHash                String   @unique
+  blockNumber           Int
+  eventType             String
+  propertyId            String?
+  property              Property? @relation(fields: [propertyId], references: [id])
+  senderAddress         String
+  contractAddress       String
+  gasUsed               String?
+  status                String   @default("CONFIRMED")
+  timestamp             DateTime @default(now())
+  details               String?
+
+  @@index([txHash])
+  @@index([propertyId])
+  @@index([eventType])
+}
+
+model FraudAlert {
+  id                    String   @id @default(uuid())
+  alertId               String   @unique
+  propertyId            String?
+  property              Property? @relation(fields: [propertyId], references: [id])
+  applicationId         String?
+  application           RegistrationApplication? @relation(fields: [applicationId], references: [id])
+  transferRequestId     String?
+  transferRequest       OwnershipTransferRequest? @relation(fields: [transferRequestId], references: [id])
+  alertType             String
+  severity              String
+  detectionReason       String
+  riskScoreImpact       Int      @default(25)
+  status                String   @default("OPEN")
+  assignedRegistrarId   String?
+  assignedRegistrar     User?    @relation("AssignedRegistrar", fields: [assignedRegistrarId], references: [id])
+  resolutionNotes       String?
+  detectedAt            DateTime @default(now())
+  resolvedAt            DateTime?
+
+  @@index([alertId])
+  @@index([alertType])
+  @@index([severity])
+  @@index([status])
+  @@index([propertyId])
+}
+
+model RegistrarReview {
+  id                    String   @id @default(uuid())
+  reviewId              String   @unique
+  applicationId         String?
+  application           RegistrationApplication? @relation(fields: [applicationId], references: [id])
+  transferRequestId     String?
+  transferRequest       OwnershipTransferRequest? @relation(fields: [transferRequestId], references: [id])
+  registrarId           String
+  registrar             User     @relation("RegistrarReviews", fields: [registrarId], references: [id])
+  decision              String
+  reason                String
+  verifiedSurveyRecord  Boolean  @default(true)
+  verifiedDeedMatch     Boolean  @default(true)
+  verifiedIpfsHash      Boolean  @default(true)
+  createdAt             DateTime @default(now())
+
+  @@index([registrarId])
+  @@index([decision])
+}
+
+model AuditLog {
+  id                    String   @id @default(uuid())
+  actorId               String?
+  actor                 User?    @relation("UserAuditLogs", fields: [actorId], references: [id])
+  actorRole             String   @default("SYSTEM")
+  action                String
+  affectedRecordType    String
+  affectedRecordId      String?
+  reason                String?
+  ipAddress             String?  @default("127.0.0.1")
+  txHash                String?
+  timestamp             DateTime @default(now())
+
+  @@index([action])
+  @@index([actorId])
+  @@index([affectedRecordType])
+  @@index([timestamp])
+}
+
+model Notification {
+  id                    String   @id @default(uuid())
+  userId                String
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title                 String
+  message               String
+  type                  String   @default("INFO")
+  isRead                Boolean  @default(false)
+  link                  String?
+  createdAt             DateTime @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+}
+
+model VerificationRequest {
+  id                    String   @id @default(uuid())
+  verificationId        String   @unique
+  searchType            String
+  queryValue            String
+  resultStatus          String
+  verificationDetails   String?
+  ipAddress             String?  @default("127.0.0.1")
+  verifiedAt            DateTime @default(now())
+
+  @@index([verificationId])
+  @@index([queryValue])
+}
