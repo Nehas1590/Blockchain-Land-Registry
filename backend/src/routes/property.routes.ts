@@ -13,19 +13,19 @@ router.get("/templates/:type", (req, res) => propertyController.downloadDocument
 router.get("/deed-template", (req, res) => propertyController.downloadDocumentTemplate(req, res));
 router.get("/my-properties", authenticate, (req, res) => propertyController.getMyProperties(req, res));
 
-// Pre-flight standalone document OCR & format validation
+// Pre-flight standalone document OCR & format validation (supports single and multi-document bundles)
 router.post(
   "/validate-document",
   authenticate,
-  uploadMiddleware.single("document"),
+  uploadMiddleware.any(),
   (req, res) => propertyController.validateDocumentStandalone(req, res)
 );
 
-// Land registration application routes
+// Land registration application routes (supports multiple land documents: RTC, Sale Deed, Vamshavruksha, EC)
 router.post(
   "/apply",
   authenticate,
-  uploadMiddleware.single("document"),
+  uploadMiddleware.any(),
   (req, res) => propertyController.submitApplication(req, res)
 );
 

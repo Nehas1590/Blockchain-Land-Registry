@@ -26,6 +26,11 @@ import {
   Check,
   Lock,
   Eye,
+  ShieldCheck,
+  XCircle,
+  RefreshCw,
+  X,
+  ExternalLink,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -59,6 +64,28 @@ export const DashboardPage: React.FC = () => {
     availableProperties: [],
   });
   const [adminStats, setAdminStats] = useState<any>(null);
+  const [refreshingRegistrar, setRefreshingRegistrar] = useState(false);
+  const [inspectModalApp, setInspectModalApp] = useState<any | null>(null);
+
+  const refreshRegistrarData = () => {
+    setRefreshingRegistrar(true);
+    Promise.all([
+      propertyApi.getApplications(),
+      transferApi.getAll(),
+      fraudApi.getAlerts({ status: "OPEN" }),
+    ])
+      .then(([appRes, transRes, alertRes]) => {
+        setRegistrarData({
+          applications: appRes.data.applications || [],
+          transfers: transRes.data.transfers || [],
+          alerts: alertRes.data.alerts || [],
+        });
+      })
+      .catch((err) => {
+        console.error("Error refreshing registrar data:", err);
+      })
+      .finally(() => setRefreshingRegistrar(false));
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -132,16 +159,27 @@ export const DashboardPage: React.FC = () => {
 
   const CHART_COLORS = ["#0284c7", "#059669", "#7c3aed", "#d97706", "#dc2626"];
 
+  const isFullScreenRole = user?.role === UserRole.LANDOWNER || user?.role === UserRole.REGISTRAR;
+
   return (
-    <div className="space-y-6">
+    <div className={isFullScreenRole ? "h-full flex flex-col gap-2.5 min-h-0 overflow-hidden" : "space-y-6"}>
       {/* Header Banner */}
-      <div className="civic-card p-6 bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 text-white flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="text-xs uppercase font-bold text-sky-400 tracking-wider">
-            Role Workspace: {user.role}
+      <div
+        className={`civic-card bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 ${
+          isFullScreenRole ? "px-4 py-2.5 rounded-xl shadow-xs" : "p-6"
+        }`}
+      >
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] uppercase font-bold text-sky-400 tracking-wider">
+              {user.role} Workspace
+            </span>
+            <span className="text-slate-500 text-xs">•</span>
+            <h1 className={`${isFullScreenRole ? "text-base sm:text-lg" : "text-2xl"} font-bold text-white`}>
+              Welcome, {user.fullName}
+            </h1>
           </div>
-          <h1 className="text-2xl font-bold text-white">Welcome, {user.fullName}</h1>
-          <p className="text-xs text-slate-300 max-w-xl">
+          <p className="text-[11px] text-slate-300 max-w-xl truncate">
             {user.role === UserRole.LANDOWNER && "Manage your registered land parcels, track pending deed applications, and review buyer offers."}
             {user.role === UserRole.BUYER && "Explore verified lands listed for sale, submit purchase proposals, and track your escrow payments."}
             {user.role === UserRole.REGISTRAR && "Inspect land registration applications, verify duplicate surveys, and settle authorized transfers on blockchain."}
@@ -149,21 +187,21 @@ export const DashboardPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {user.role === UserRole.LANDOWNER && (
             <>
               <Link
                 to="/register-land"
-                className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-sky-600/30"
+                className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm shadow-sky-600/30"
               >
-                <FilePlus className="w-4 h-4" />
+                <FilePlus className="w-3.5 h-3.5" />
                 Register New Land
               </Link>
               <Link
                 to="/wallet"
-                className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md"
+                className="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm"
               >
-                <Coins className="w-4 h-4" />
+                <Coins className="w-3.5 h-3.5" />
                 My Wallet
               </Link>
             </>
@@ -192,16 +230,16 @@ export const DashboardPage: React.FC = () => {
             <>
               <Link
                 to="/registrar-review"
-                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md"
+                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm"
               >
-                <FileCheck2 className="w-4 h-4" />
+                <FileCheck2 className="w-3.5 h-3.5" />
                 Review Applications
               </Link>
               <Link
                 to="/transfers"
-                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md"
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm"
               >
-                <ArrowRightLeft className="w-4 h-4" />
+                <ArrowRightLeft className="w-3.5 h-3.5" />
                 Review Transfers
               </Link>
             </>
@@ -229,266 +267,236 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* ============================================================ */}
-      {/* 1. LANDOWNER DASHBOARD VIEW */}
+      {/* 1. LANDOWNER DASHBOARD VIEW (FULL-SCREEN RESPONSIVE WORKBENCH) */}
       {/* ============================================================ */}
       {user.role === UserRole.LANDOWNER && (
-        <div className="space-y-6">
-          {/* Quick Stats Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="civic-card p-5">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-semibold uppercase">My Properties</span>
-                <Building2 className="w-4 h-4 text-sky-600" />
+        <div className="h-full flex flex-col gap-2.5 min-h-0 overflow-hidden">
+          {/* Quick Stats Grid - Compact */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 shrink-0">
+            <div className="civic-card p-3">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[10px] font-semibold uppercase">My Properties</span>
+                <Building2 className="w-3.5 h-3.5 text-sky-600" />
               </div>
-              <div className="text-2xl font-bold text-slate-900">{landownerData.properties.length}</div>
-              <div className="text-[11px] text-slate-500 mt-1">Parcels registered in your name</div>
+              <div className="text-xl font-bold text-slate-900">{landownerData.properties.length}</div>
+              <div className="text-[10px] text-slate-500">Parcels registered in your name</div>
             </div>
 
-            <div className="civic-card p-5">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-semibold uppercase">Pending Registrations</span>
-                <Activity className="w-4 h-4 text-amber-600" />
+            <div className="civic-card p-3">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[10px] font-semibold uppercase">Pending Registrations</span>
+                <Activity className="w-3.5 h-3.5 text-amber-600" />
               </div>
-              <div className="text-2xl font-bold text-amber-600">
-                {landownerData.applications.filter((a) => a.status === "PENDING_REVIEW").length}
+              <div className="text-xl font-bold text-amber-600">
+                {landownerData.applications.filter((a) => a.status === "PENDING_REVIEW" || a.status === "PENDING_VERIFICATION").length}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">Awaiting registrar deed review</div>
+              <div className="text-[10px] text-slate-500">Awaiting registrar deed review</div>
             </div>
 
-            <div className="civic-card p-5">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-semibold uppercase">Buyer Offers Received</span>
-                <ArrowRightLeft className="w-4 h-4 text-indigo-600" />
+            <div className="civic-card p-3">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[10px] font-semibold uppercase">Buyer Offers Received</span>
+                <ArrowRightLeft className="w-3.5 h-3.5 text-indigo-600" />
               </div>
-              <div className="text-2xl font-bold text-indigo-600">
+              <div className="text-xl font-bold text-indigo-600">
                 {landownerData.transfers.filter((t) => t.status === "PENDING_SELLER_SELECTION").length}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">Waiting for your selection</div>
+              <div className="text-[10px] text-slate-500">Waiting for your selection</div>
             </div>
 
-            <div className="civic-card p-5">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-semibold uppercase">My Wallet Balance</span>
-                <Coins className="w-4 h-4 text-emerald-600" />
+            <div className="civic-card p-3">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[10px] font-semibold uppercase">My Wallet Balance</span>
+                <Coins className="w-3.5 h-3.5 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold text-emerald-600">
-                ₹{walletBalance !== null ? walletBalance.toLocaleString() : "..."} <span className="text-xs font-mono">LDC</span>
+              <div className="text-xl font-bold text-emerald-600">
+                ₹{walletBalance !== null ? walletBalance.toLocaleString() : "..."} <span className="text-[10px] font-mono">LDC</span>
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">1 LDC = ₹1.00 Demo Valuation</div>
+              <div className="text-[10px] text-slate-500">1 LDC = ₹1.00 Demo Valuation</div>
             </div>
           </div>
 
-          {/* Incoming Buyer Offers (Action Required by Landowner) */}
-          {landownerData.transfers.filter((t) => t.status === "PENDING_SELLER_SELECTION").length > 0 && (
-            <div className="civic-card border-2 border-indigo-200 overflow-hidden">
-              <div className="civic-card-header bg-indigo-50/60">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                    <ArrowRightLeft className="w-4 h-4 text-indigo-600" />
-                    Incoming Buyer Purchase Offers ({landownerData.transfers.filter((t) => t.status === "PENDING_SELLER_SELECTION").length})
-                  </h2>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Prospective buyers have submitted purchase proposals. Review price offers and select ONE buyer.
-                  </p>
-                </div>
-                <Link to="/transfers" className="text-xs text-indigo-600 font-bold hover:underline">
-                  Manage Offers →
+          {/* 2-Column Responsive Viewport Workbench */}
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-2.5 overflow-hidden">
+            {/* Left Column (7 cols): My Registered Land Parcels with internal scroll */}
+            <div className="lg:col-span-7 h-full flex flex-col min-h-0 civic-card overflow-hidden">
+              <div className="py-2.5 px-4 shrink-0 bg-white border-b border-slate-100 flex items-center justify-between">
+                <h2 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-sky-600" />
+                  My Registered Land Parcels ({landownerData.properties.length})
+                </h2>
+                <Link to="/my-properties" className="text-[11px] text-sky-600 font-semibold hover:underline flex items-center gap-1">
+                  View All <ArrowRight className="w-3 h-3" />
                 </Link>
               </div>
-              <div className="overflow-x-auto">
+              <div className="flex-1 min-h-0 overflow-y-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0 z-10 shadow-xs">
                     <tr>
-                      <th className="px-5 py-3 font-semibold">Offer Ref</th>
-                      <th className="px-5 py-3 font-semibold">Property Parcel</th>
-                      <th className="px-5 py-3 font-semibold">Buyer Name</th>
-                      <th className="px-5 py-3 font-semibold text-right">Asking Price</th>
-                      <th className="px-5 py-3 font-semibold text-right">Offered Price</th>
-                      <th className="px-5 py-3 font-semibold text-right">Action</th>
+                      <th className="px-4 py-2 font-semibold">Property Title</th>
+                      <th className="px-3 py-2 font-semibold">Survey / Subdiv</th>
+                      <th className="px-3 py-2 font-semibold">Location</th>
+                      <th className="px-3 py-2 font-semibold">Area</th>
+                      <th className="px-3 py-2 font-semibold">Listing Status</th>
+                      <th className="px-4 py-2 font-semibold text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {landownerData.transfers
-                      .filter((t) => t.status === "PENDING_SELLER_SELECTION")
-                      .slice(0, 5)
-                      .map((t) => (
-                        <tr key={t.id} className="hover:bg-slate-50/80">
-                          <td className="px-5 py-3 font-mono font-bold text-slate-800">{t.requestId}</td>
-                          <td className="px-5 py-3 font-medium text-slate-900">{t.property?.propertyTitle}</td>
-                          <td className="px-5 py-3 text-slate-700">{t.buyer?.fullName}</td>
-                          <td className="px-5 py-3 text-right text-slate-500">
-                            ₹{t.property?.askingPrice ? t.property.askingPrice.toLocaleString() : "—"}
+                    {landownerData.properties.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
+                          No registered land parcels found yet. Click "Register New Land" to submit your deed.
+                        </td>
+                      </tr>
+                    ) : (
+                      landownerData.properties.map((property) => (
+                        <tr key={property.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="px-4 py-2.5">
+                            <div className="font-semibold text-slate-900">{property.propertyTitle}</div>
+                            <div className="text-[10px] font-mono text-slate-400">{property.id}</div>
                           </td>
-                          <td className="px-5 py-3 text-right font-bold text-emerald-700 font-mono">
-                            ₹{t.agreedPrice ? t.agreedPrice.toLocaleString() : "—"}
+                          <td className="px-3 py-2.5 font-medium text-slate-700">
+                            Survey {property.surveyNumber}/{property.subdivisionNumber || "00"}
                           </td>
-                          <td className="px-5 py-3 text-right">
+                          <td className="px-3 py-2.5 text-slate-600">
+                            {property.village}, {property.district}
+                          </td>
+                          <td className="px-3 py-2.5 font-medium text-slate-800">
+                            {property.area} {property.areaUnit}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {property.isListedForSale ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                Listed: ₹{property.askingPrice?.toLocaleString()}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
+                                Private
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
                             <Link
-                              to="/transfers"
-                              className="px-3 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-[11px]"
+                              to={`/properties/${property.id}`}
+                              className="px-2.5 py-1 rounded bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200 text-[11px] font-semibold"
                             >
-                              Review & Select
+                              Details
                             </Link>
                           </td>
                         </tr>
-                      ))}
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
-          )}
 
-          {/* My Registered Properties Table */}
-          <div className="civic-card">
-            <div className="civic-card-header">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-sky-600" />
-                My Registered Land Parcels
-              </h2>
-              <Link to="/my-properties" className="text-xs text-sky-600 font-semibold hover:underline flex items-center gap-1">
-                View All <ArrowRight className="w-3 h-3" />
-              </Link>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
-                  <tr>
-                    <th className="px-6 py-3 font-semibold">Property Title</th>
-                    <th className="px-6 py-3 font-semibold">Survey / Subdiv</th>
-                    <th className="px-6 py-3 font-semibold">Location</th>
-                    <th className="px-6 py-3 font-semibold">Area</th>
-                    <th className="px-6 py-3 font-semibold">Listing Status</th>
-                    <th className="px-6 py-3 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {landownerData.properties.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
-                        No registered land parcels found yet. Click "Register New Land" to submit your deed.
-                      </td>
-                    </tr>
-                  ) : (
-                    landownerData.properties.slice(0, 5).map((property) => (
-                      <tr key={property.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-6 py-3.5">
-                          <div className="font-semibold text-slate-900">{property.propertyTitle}</div>
-                          <div className="text-[10px] font-mono text-slate-400">{property.id}</div>
-                        </td>
-                        <td className="px-6 py-3.5 font-medium text-slate-700">
-                          Survey {property.surveyNumber}/{property.subdivisionNumber || "00"}
-                        </td>
-                        <td className="px-6 py-3.5 text-slate-600">
-                          {property.village}, {property.district}
-                        </td>
-                        <td className="px-6 py-3.5 font-medium text-slate-800">
-                          {property.area} {property.areaUnit}
-                        </td>
-                        <td className="px-6 py-3.5">
-                          {property.isListedForSale ? (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                              Listed: ₹{property.askingPrice?.toLocaleString()}
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600">
-                              Private / Not for Sale
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-6 py-3.5 text-right space-x-2">
-                          <Link
-                            to={`/properties/${property.id}`}
-                            className="font-semibold text-sky-600 hover:text-sky-800"
-                          >
-                            Details
-                          </Link>
-                        </td>
+            {/* Right Column (5 cols): Applications & Incoming Offers */}
+            <div className="lg:col-span-5 h-full flex flex-col gap-2.5 min-h-0 overflow-hidden">
+              {/* Buyer Offers if any */}
+              {landownerData.transfers.filter((t) => t.status === "PENDING_SELLER_SELECTION").length > 0 && (
+                <div className="civic-card border border-indigo-200 shrink-0 max-h-40 flex flex-col overflow-hidden">
+                  <div className="py-2 px-3.5 bg-indigo-50/80 border-b border-indigo-100 flex items-center justify-between shrink-0">
+                    <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <ArrowRightLeft className="w-3.5 h-3.5 text-indigo-600" />
+                      Incoming Offers ({landownerData.transfers.filter((t) => t.status === "PENDING_SELLER_SELECTION").length})
+                    </h3>
+                    <Link to="/transfers" className="text-[10px] text-indigo-700 font-bold hover:underline">
+                      Manage →
+                    </Link>
+                  </div>
+                  <div className="flex-1 min-h-0 overflow-y-auto">
+                    <table className="w-full text-left text-xs">
+                      <tbody className="divide-y divide-slate-100">
+                        {landownerData.transfers
+                          .filter((t) => t.status === "PENDING_SELLER_SELECTION")
+                          .map((t) => (
+                            <tr key={t.id} className="hover:bg-slate-50/80">
+                              <td className="px-3 py-2">
+                                <div className="font-semibold text-slate-900">{t.property?.propertyTitle}</div>
+                                <div className="text-[10px] text-slate-500">Buyer: {t.buyer?.fullName}</div>
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                <div className="font-bold text-emerald-700 font-mono">₹{t.agreedPrice?.toLocaleString()}</div>
+                                <Link to="/transfers" className="text-[10px] text-indigo-600 font-semibold hover:underline">
+                                  Review
+                                </Link>
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* My Applications */}
+              <div className="civic-card flex-1 min-h-0 flex flex-col overflow-hidden">
+                <div className="py-2.5 px-4 shrink-0 bg-white border-b border-slate-100 flex items-center justify-between">
+                  <h2 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-amber-600" />
+                    My Applications ({landownerData.applications.length})
+                  </h2>
+                  <Link to="/register-land" className="text-[11px] text-sky-600 font-semibold hover:underline flex items-center gap-0.5">
+                    + Submit Deed
+                  </Link>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0 z-10 shadow-xs">
+                      <tr>
+                        <th className="px-3 py-2 font-semibold">App ID</th>
+                        <th className="px-3 py-2 font-semibold">Property</th>
+                        <th className="px-3 py-2 font-semibold">Status</th>
+                        <th className="px-3 py-2 font-semibold text-right">Outcome</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Landowner Application Tracking Queue */}
-          <div className="civic-card">
-            <div className="civic-card-header">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-amber-600" />
-                  My Land Registration Applications
-                </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Track your submitted land title deeds awaiting Registrar verification or Bhoomi ledger entry.
-                </p>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {landownerData.applications.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="px-4 py-8 text-center text-slate-400">
+                            No registration applications submitted yet. Click "+ Submit Deed" to apply.
+                          </td>
+                        </tr>
+                      ) : (
+                        landownerData.applications.map((app) => (
+                          <tr key={app.id} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="px-3 py-2 font-mono font-bold text-slate-900">
+                              {app.applicationId}
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="font-semibold text-slate-800 truncate max-w-[140px]">{app.propertyTitle}</div>
+                              <div className="text-[10px] text-slate-500">
+                                Survey {app.surveyNumber}/{app.subdivisionNumber || "00"}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2">
+                              <StatusBadge status={app.status} size="sm" />
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              {app.status === "APPROVED" && (
+                                <span className="text-emerald-700 font-semibold text-[10px] inline-flex items-center gap-0.5">
+                                  <CheckCircle className="w-3 h-3" /> Approved
+                                </span>
+                              )}
+                              {app.status === "REJECTED" && (
+                                <span className="text-rose-700 font-medium text-[10px]">
+                                  Declined
+                                </span>
+                              )}
+                              {(app.status === "PENDING_REVIEW" || app.status === "PENDING_VERIFICATION") && (
+                                <span className="text-amber-700 font-medium text-[10px]">
+                                  Under Review
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-              <Link
-                to="/register-land"
-                className="text-xs text-sky-600 font-semibold hover:underline flex items-center gap-1"
-              >
-                + Submit New Deed
-              </Link>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
-                  <tr>
-                    <th className="px-6 py-3 font-semibold">Application ID</th>
-                    <th className="px-6 py-3 font-semibold">Property Title</th>
-                    <th className="px-6 py-3 font-semibold">Survey / Village</th>
-                    <th className="px-6 py-3 font-semibold">Area</th>
-                    <th className="px-6 py-3 font-semibold">Status</th>
-                    <th className="px-6 py-3 font-semibold">Outcome</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {landownerData.applications.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-6 py-8 text-center text-slate-400">
-                        No registration applications submitted yet. Click "Submit New Deed" to apply.
-                      </td>
-                    </tr>
-                  ) : (
-                    landownerData.applications.map((app) => (
-                      <tr key={app.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-6 py-3.5 font-mono font-bold text-slate-900">
-                          {app.applicationId}
-                        </td>
-                        <td className="px-6 py-3.5">
-                          <div className="font-semibold text-slate-800">{app.propertyTitle}</div>
-                        </td>
-                        <td className="px-6 py-3.5 text-slate-700">
-                          Survey {app.surveyNumber}/{app.subdivisionNumber || "00"}, {app.village}
-                        </td>
-                        <td className="px-6 py-3.5 font-medium text-slate-800">
-                          {app.area} {app.areaUnit}
-                        </td>
-                        <td className="px-6 py-3.5">
-                          <StatusBadge status={app.status} />
-                        </td>
-                        <td className="px-6 py-3.5">
-                          {app.status === "APPROVED" && (
-                            <span className="text-emerald-700 font-semibold text-[11px] flex items-center gap-1">
-                              <CheckCircle className="w-3.5 h-3.5" /> Approved on Blockchain
-                            </span>
-                          )}
-                          {app.status === "REJECTED" && (
-                            <span className="text-rose-700 font-medium text-[11px]">
-                              Declined: {app.rejectionReason || "Survey mismatch"}
-                            </span>
-                          )}
-                          {app.status === "PENDING_REVIEW" && (
-                            <span className="text-amber-700 font-medium text-[11px]">
-                              Queued for Sub-Registrar review
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
             </div>
           </div>
         </div>
@@ -671,109 +679,277 @@ export const DashboardPage: React.FC = () => {
       )}
 
       {/* ============================================================ */}
-      {/* 3. REGISTRAR DASHBOARD VIEW */}
+      {/* 3. REGISTRAR DASHBOARD VIEW (FULL-SCREEN RESPONSIVE WORKBENCH) */}
       {/* ============================================================ */}
       {user.role === UserRole.REGISTRAR && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="civic-card p-5">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-semibold uppercase">Pending Applications</span>
-                <FileCheck2 className="w-4 h-4 text-sky-600" />
+        <div className="h-full flex flex-col gap-2.5 min-h-0 overflow-hidden">
+          {/* Quick Stats Grid - Compact */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 shrink-0">
+            <div className="civic-card p-3">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[10px] font-semibold uppercase">Pending Registrations</span>
+                <FileCheck2 className="w-3.5 h-3.5 text-sky-600" />
               </div>
-              <div className="text-2xl font-bold text-sky-700">
-                {registrarData.applications.filter((a) => a.status === "PENDING_REVIEW").length}
+              <div className="text-xl font-bold text-sky-700">
+                {
+                  registrarData.applications.filter(
+                    (a) =>
+                      a.status === "PENDING_VERIFICATION" ||
+                      a.status === "PENDING_REVIEW" ||
+                      a.status === "UNDER_INVESTIGATION"
+                  ).length
+                }
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">Awaiting registrar verification</div>
+              <div className="text-[10px] text-slate-500">Awaiting registrar verification</div>
             </div>
 
-            <div className="civic-card p-5">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-semibold uppercase">Transfers in Queue</span>
-                <ArrowRightLeft className="w-4 h-4 text-emerald-600" />
+            <div className="civic-card p-3">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[10px] font-semibold uppercase">Transfers in Queue</span>
+                <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-600" />
               </div>
-              <div className="text-2xl font-bold text-emerald-600">
+              <div className="text-xl font-bold text-emerald-600">
                 {registrarData.transfers.filter((t) => t.status === "PENDING_REGISTRAR_REVIEW").length}
               </div>
-              <div className="text-[11px] text-slate-500 mt-1">Ready for on-chain deed settlement</div>
+              <div className="text-[10px] text-slate-500">Ready for on-chain deed settlement</div>
             </div>
 
-            <div className="civic-card p-5">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-semibold uppercase">Duplicate & Fraud Alerts</span>
-                <ShieldAlert className="w-4 h-4 text-rose-600" />
+            <div className="civic-card p-3">
+              <div className="flex items-center justify-between text-slate-500 mb-1">
+                <span className="text-[10px] font-semibold uppercase">Duplicate & Fraud Alerts</span>
+                <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
               </div>
-              <div className="text-2xl font-bold text-rose-600">{registrarData.alerts.length}</div>
-              <div className="text-[11px] text-slate-500 mt-1">Flagged for survey inspection</div>
+              <div className="text-xl font-bold text-rose-600">{registrarData.alerts.length}</div>
+              <div className="text-[10px] text-slate-500">Flagged for survey inspection</div>
             </div>
           </div>
 
-          {/* Pending Applications Review Queue */}
-          <div className="civic-card">
-            <div className="civic-card-header">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <FileCheck2 className="w-4 h-4 text-sky-600" />
-                Applications Awaiting Registrar Review
-              </h2>
-              <Link to="/registrar-review" className="text-xs text-sky-600 font-semibold hover:underline">
-                Open Review Panel →
-              </Link>
+          {/* Pending Land Registrations Workbench */}
+          <div className="civic-card flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="py-2.5 px-4 shrink-0 bg-white border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                  <FileCheck2 className="w-4 h-4 text-sky-600" />
+                  Pending Land Registrations
+                </h2>
+                {registrarData.applications.filter(
+                  (a) =>
+                    a.status === "PENDING_VERIFICATION" ||
+                    a.status === "PENDING_REVIEW" ||
+                    a.status === "UNDER_INVESTIGATION"
+                ).length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 animate-pulse">
+                    {
+                      registrarData.applications.filter(
+                        (a) =>
+                          a.status === "PENDING_VERIFICATION" ||
+                          a.status === "PENDING_REVIEW" ||
+                          a.status === "UNDER_INVESTIGATION"
+                      ).length
+                    }{" "}
+                    Action Required
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={refreshRegistrarData}
+                  disabled={refreshingRegistrar}
+                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-[11px] font-semibold flex items-center gap-1 shadow-xs transition-all disabled:opacity-50"
+                  title="Refresh pending applications list"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 text-sky-600 ${refreshingRegistrar ? "animate-spin" : ""}`}
+                  />
+                  <span>{refreshingRegistrar ? "Refreshing..." : "Refresh Queue"}</span>
+                </button>
+                <Link
+                  to="/registrar-review"
+                  className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs transition-all"
+                >
+                  Open Full Review Panel →
+                </Link>
+              </div>
             </div>
-            <div className="overflow-x-auto">
+
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0 z-10 shadow-xs">
                   <tr>
-                    <th className="px-6 py-3 font-semibold">Application ID</th>
-                    <th className="px-6 py-3 font-semibold">Applicant</th>
-                    <th className="px-6 py-3 font-semibold">Survey No. / Subdiv</th>
-                    <th className="px-6 py-3 font-semibold">Duplicate Check</th>
-                    <th className="px-6 py-3 font-semibold">Fraud Risk</th>
-                    <th className="px-6 py-3 font-semibold">Status</th>
-                    <th className="px-6 py-3 font-semibold text-right">Action</th>
+                    <th className="px-3.5 py-2 font-semibold">Application & Property</th>
+                    <th className="px-3.5 py-2 font-semibold">Landowner</th>
+                    <th className="px-3.5 py-2 font-semibold">Cadastral Location</th>
+                    <th className="px-3 py-2 font-semibold">Submitted On</th>
+                    <th className="px-3.5 py-2 font-semibold">Uploaded Documents</th>
+                    <th className="px-3 py-2 font-semibold">Status & Risk</th>
+                    <th className="px-3.5 py-2 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {registrarData.applications.length === 0 ? (
+                  {registrarData.applications.filter(
+                    (a) =>
+                      a.status === "PENDING_VERIFICATION" ||
+                      a.status === "PENDING_REVIEW" ||
+                      a.status === "UNDER_INVESTIGATION"
+                  ).length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-6 py-8 text-center text-slate-400">
-                        Review queue is clear. No pending applications.
+                      <td colSpan={7} className="px-6 py-10 text-center text-slate-400 space-y-2">
+                        <CheckCircle className="w-8 h-8 text-emerald-400 mx-auto" />
+                        <div className="font-semibold text-slate-600">Pending review queue is clear!</div>
+                        <p className="text-xs text-slate-400">
+                          All submitted land registrations have been processed. Click Refresh Queue to check for new citizen submissions.
+                        </p>
                       </td>
                     </tr>
                   ) : (
-                    registrarData.applications.map((app) => (
-                      <tr key={app.id} className="hover:bg-slate-50/80">
-                        <td className="px-6 py-3.5 font-mono font-medium text-slate-800">{app.applicationId}</td>
-                        <td className="px-6 py-3.5 font-semibold text-slate-900">{app.applicant?.fullName}</td>
-                        <td className="px-6 py-3.5 text-slate-700">
-                          Survey {app.surveyNumber}/{app.subdivisionNumber || "00"} ({app.village})
-                        </td>
-                        <td className="px-6 py-3.5">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              app.duplicateStatus === "NO_CONFLICT_FOUND"
-                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                : "bg-rose-50 text-rose-700 border border-rose-300"
-                            }`}
-                          >
-                            {app.duplicateStatus.replace(/_/g, " ")}
-                          </span>
-                        </td>
-                        <td className="px-6 py-3.5">
-                          <FraudBadge level={app.fraudRiskLevel} score={app.fraudRiskScore} />
-                        </td>
-                        <td className="px-6 py-3.5">
-                          <StatusBadge status={app.status} />
-                        </td>
-                        <td className="px-6 py-3.5 text-right">
-                          <Link
-                            to="/registrar-review"
-                            className="px-2.5 py-1 rounded bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 font-semibold text-[11px]"
-                          >
-                            Inspect & Review
-                          </Link>
-                        </td>
-                      </tr>
-                    ))
+                    registrarData.applications
+                      .filter(
+                        (a) =>
+                          a.status === "PENDING_VERIFICATION" ||
+                          a.status === "PENDING_REVIEW" ||
+                          a.status === "UNDER_INVESTIGATION"
+                      )
+                      .map((app) => (
+                        <tr key={app.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="px-3.5 py-2.5">
+                            <div className="font-mono font-bold text-slate-900">{app.applicationId}</div>
+                            <div className="font-semibold text-slate-800 text-[11px] truncate max-w-[180px]">{app.propertyTitle}</div>
+                            <div className="text-[10px] text-slate-500">
+                              {app.area} {app.areaUnit} • {app.propertyType || "Agricultural"}
+                            </div>
+                          </td>
+
+                          <td className="px-3.5 py-2.5">
+                            <div className="font-bold text-slate-900">{app.applicant?.fullName || "Citizen Landowner"}</div>
+                            <div className="text-[10px] font-mono text-slate-500 truncate max-w-[130px]">
+                              {app.applicant?.email}
+                            </div>
+                          </td>
+
+                          <td className="px-3.5 py-2.5 text-slate-700">
+                            <div className="font-semibold text-slate-900">
+                              Survey #{app.surveyNumber}/{app.subdivisionNumber || "00"}
+                            </div>
+                            <div className="text-[10px] text-slate-600">{app.village}, {app.district}</div>
+                          </td>
+
+                          <td className="px-3.5 py-2.5 text-slate-600 whitespace-nowrap">
+                            <div className="font-medium text-slate-800">
+                              {new Date(app.submittedAt).toLocaleDateString("en-IN", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              })}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {new Date(app.submittedAt).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </div>
+                          </td>
+
+                          <td className="px-3.5 py-2.5">
+                            {app.documents && app.documents.length > 0 ? (
+                              <div className="flex flex-wrap gap-1 max-w-[180px]">
+                                {app.documents.map((doc: any, idx: number) => {
+                                  const label =
+                                    doc.documentType === "RTC_PAHANI"
+                                      ? "RTC"
+                                      : doc.documentType === "SALE_DEED"
+                                      ? "Sale Deed"
+                                      : doc.documentType === "ENCUMBRANCE_CERT"
+                                      ? "EC"
+                                      : doc.documentType === "VAMSHAVRUKSHA"
+                                      ? "Family Tree"
+                                      : "Doc";
+                                  return (
+                                    <button
+                                      key={doc.id || idx}
+                                      type="button"
+                                      onClick={() => setInspectModalApp(app)}
+                                      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                                        doc.isVerified
+                                          ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                                          : "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"
+                                      }`}
+                                      title={`Click to inspect ${label}: ${doc.fileName} in viewer`}
+                                    >
+                                      <span>{label}</span>
+                                      {doc.isVerified ? (
+                                        <Check className="w-2.5 h-2.5 text-emerald-600" />
+                                      ) : null}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <span className="text-[10px] text-slate-400 italic">No files attached</span>
+                            )}
+                          </td>
+
+                          <td className="px-3.5 py-2.5 space-y-0.5">
+                            <div>
+                              <StatusBadge status={app.status} size="sm" />
+                            </div>
+                            <div>
+                              <FraudBadge level={app.fraudRiskLevel} score={app.fraudRiskScore} />
+                            </div>
+                          </td>
+
+                          <td className="px-3.5 py-2.5 text-right">
+                            <div className="flex flex-wrap items-center justify-end gap-1 min-w-[280px]">
+                              <Link
+                                to={`/registrar-review?appId=${app.id}&action=details`}
+                                className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] inline-flex items-center gap-1 border border-slate-200 transition-colors"
+                                title="View full application specifications"
+                              >
+                                <Eye className="w-3 h-3 text-slate-600" />
+                                <span>Details</span>
+                              </Link>
+
+                              <button
+                                type="button"
+                                onClick={() => setInspectModalApp(app)}
+                                className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-[11px] inline-flex items-center gap-1 border border-indigo-200 transition-colors"
+                                title="Inspect uploaded documents in modal viewer"
+                              >
+                                <FileText className="w-3 h-3 text-indigo-600" />
+                                <span>Inspect</span>
+                              </button>
+
+                              <Link
+                                to={`/registrar-review?appId=${app.id}&action=verify`}
+                                className="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold text-[11px] inline-flex items-center gap-1 border border-amber-200 transition-colors"
+                                title="Verify OCR parameter concordance & Bhoomi signatures"
+                              >
+                                <ShieldCheck className="w-3 h-3 text-amber-600" />
+                                <span>Verify</span>
+                              </Link>
+
+                              <Link
+                                to={`/registrar-review?appId=${app.id}&action=approve`}
+                                className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] inline-flex items-center gap-1 shadow-xs transition-colors"
+                                title="Authorize and commit title to blockchain ledger"
+                              >
+                                <CheckCircle className="w-3 h-3" />
+                                <span>Approve</span>
+                              </Link>
+
+                              <Link
+                                to={`/registrar-review?appId=${app.id}&action=reject`}
+                                className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] inline-flex items-center gap-1 shadow-xs transition-colors"
+                                title="Decline land registration with formal justification"
+                              >
+                                <XCircle className="w-3 h-3" />
+                                <span>Reject</span>
+                              </Link>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
                   )}
                 </tbody>
               </table>
@@ -886,6 +1062,106 @@ export const DashboardPage: React.FC = () => {
                   </BarChart>
                 </ResponsiveContainer>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Document Inspection Modal - Opens in viewer instead of expanding page */}
+      {inspectModalApp && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full p-5 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-indigo-600" /> Document Inspection Viewer
+                </h3>
+                <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                  Application: {inspectModalApp.applicationId} • Survey No. {inspectModalApp.surveyNumber} ({inspectModalApp.village})
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectModalApp(null)}
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="text-xs text-slate-600 leading-relaxed">
+              Applicant: <span className="font-semibold text-slate-900">{inspectModalApp.applicant?.fullName}</span> ({inspectModalApp.applicant?.email})
+            </div>
+
+            <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
+              {inspectModalApp.documents && inspectModalApp.documents.length > 0 ? (
+                inspectModalApp.documents.map((doc: any) => {
+                  const labelMap: Record<string, string> = {
+                    RTC_PAHANI: "Karnataka Bhoomi RTC / Pahani",
+                    SALE_DEED: "Registered Sale Deed (Kaveri)",
+                    ENCUMBRANCE_CERT: "Encumbrance Certificate (Form 15)",
+                    VAMSHAVRUKSHA: "Vamshavruksha / Family Tree",
+                  };
+                  return (
+                    <div key={doc.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-indigo-900">
+                          {labelMap[doc.documentType] || doc.documentType}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          doc.isVerified ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                        }`}>
+                          {doc.isVerified ? "FORMAT VERIFIED" : "PENDING INSPECTION"}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-700 truncate" title={doc.fileName}>
+                        File: {doc.fileName}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] font-mono text-slate-500 pt-1 border-t border-slate-200">
+                        <div className="truncate" title={doc.documentHash}>
+                          <span className="text-slate-400">SHA-256: </span>{doc.documentHash ? `${doc.documentHash.substring(0, 20)}...` : "Available"}
+                        </div>
+                        <div className="flex items-center justify-between text-sky-700">
+                          <span className="truncate" title={doc.ipfsCID}>
+                            <span className="text-slate-400">CID: </span>{doc.ipfsCID ? `${doc.ipfsCID.substring(0, 18)}...` : "Pinned"}
+                          </span>
+                          {doc.ipfsCID && (
+                            <a
+                              href={`/api/v1/documents/ipfs/${doc.ipfsCID}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-sky-600 hover:text-sky-800 font-bold ml-1 flex items-center gap-0.5"
+                            >
+                              <span>Inspect IPFS</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="text-center py-6 text-slate-400 text-xs">
+                  No documents found for this application.
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+              <Link
+                to={`/registrar-review?appId=${inspectModalApp.id}&action=inspect`}
+                className="text-xs text-indigo-600 font-bold hover:underline"
+              >
+                Open Full OCR Concordance Review →
+              </Link>
+              <button
+                type="button"
+                onClick={() => setInspectModalApp(null)}
+                className="px-4 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50"
+              >
+                Close Viewer
+              </button>
             </div>
           </div>
         </div>

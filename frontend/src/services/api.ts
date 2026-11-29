@@ -114,6 +114,7 @@ export const blockchainApi = {
 export const adminApi = {
   getDashboardStats: () => api.get("/admin/dashboard-stats"),
   getUsers: (params?: any) => api.get("/admin/users", { params }),
+  createUser: (data: any) => api.post("/admin/users", data),
   updateUser: (id: string, data: any) => api.patch(`/admin/users/${id}`, data),
   getAuditLogs: (params?: any) => api.get("/admin/audit-logs", { params }),
 };

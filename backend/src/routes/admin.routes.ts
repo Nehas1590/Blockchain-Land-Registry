@@ -13,6 +13,10 @@ router.get("/users", authenticate, authorize(UserRole.ADMIN), (req, res) =>
   adminController.getUsers(req, res)
 );
 
+router.post("/users", authenticate, authorize(UserRole.ADMIN), (req, res) =>
+  adminController.createUser(req, res)
+);
+
 router.patch("/users/:id", authenticate, authorize(UserRole.ADMIN), (req, res) =>
   adminController.updateUser(req, res)
 );

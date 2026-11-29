@@ -19,10 +19,10 @@ export class DisputeController {
 
       const { propertyId, disputeType, title, description } = req.body;
 
-      if (!propertyId || !disputeType || !title || !description) {
+      if (!propertyId || !disputeType || !description) {
         res.status(400).json({
           success: false,
-          message: "propertyId, disputeType, title, and description are required.",
+          message: "propertyId, disputeType, and description are required.",
         });
         return;
       }
@@ -36,6 +36,20 @@ export class DisputeController {
         res.status(404).json({ success: false, message: "Property not found." });
         return;
       }
+
+      // Ensure disputes can only be raised against valid registered properties
+      if (property.status === "DEACTIVATED") {
+        res.status(400).json({
+          success: false,
+          message: "Disputes can only be raised against valid registered properties.",
+        });
+        return;
+      }
+
+      const effectiveTitle =
+        title && title.trim()
+          ? title.trim()
+          : `${disputeType.replace(/_/g, " ")}: Survey #${property.surveyNumber} (${property.village})`;
 
       // Handle optional evidence file upload
       const file = req.file;
@@ -59,7 +73,7 @@ export class DisputeController {
           propertyId,
           complainantId: req.user.id,
           disputeType,
-          title,
+          title: effectiveTitle,
           description,
           evidenceFileName,
           evidenceHash,
@@ -73,14 +87,14 @@ export class DisputeController {
         where: { id: propertyId },
         data: {
           isDisputed: true,
-          disputeReason: `${disputeType}: ${title}`,
+          disputeReason: `${disputeType}: ${effectiveTitle}`,
           status: "FLAGGED_DISPUTED",
         },
       });
 
       // Try flagging status on-chain (status 2 = FLAGGED_DISPUTED)
       try {
-        await blockchainService.flagRecordOnChain(propertyId, 2, `Active Legal/Survey Dispute: ${title}`);
+        await blockchainService.flagRecordOnChain(propertyId, 2, `Active Legal/Survey Dispute: ${effectiveTitle}`);
       } catch (chainErr) {
         console.warn("Could not immediately flag dispute on-chain (chain might be offline):", chainErr);
       }
@@ -92,7 +106,7 @@ export class DisputeController {
         action: "PROPERTY_DISPUTE_RAISED",
         affectedRecordType: "Property",
         affectedRecordId: propertyId,
-        reason: `Dispute ${disputeId} raised by ${req.user.fullName}: ${title}`,
+        reason: `Dispute ${disputeId} raised by ${req.user.fullName}: ${effectiveTitle}`,
       });
 
       // Notify property current owner
@@ -101,7 +115,7 @@ export class DisputeController {
           data: {
             userId: property.registeredOwnerId,
             title: "⚖️ Property Dispute Notice (Current Owner)",
-            message: `A dispute has been raised against your property '${property.propertyTitle}' (${disputeId}: ${title}). Property transfers are temporarily locked. You may review and submit your legal response on the Disputes page.`,
+            message: `A dispute (${disputeId}: ${effectiveTitle}) has been filed against your registered land parcel '${property.propertyTitle}' (Survey #${property.surveyNumber}, ${property.village}) by ${req.user.fullName}. Reason: ${description}. Property transfers are temporarily locked.`,
             type: "ALERT",
             link: `/disputes`,
           },
@@ -114,7 +128,7 @@ export class DisputeController {
           data: {
             userId: property.previousOwnerId,
             title: "⚖️ Property Dispute Notice (Previous Owner)",
-            message: `A dispute or ownership claim has been filed against property '${property.propertyTitle}' (${disputeId}: ${title}) previously registered in your name. You may review and submit an explanation on the Disputes page.`,
+            message: `A dispute or ownership claim has been filed against property '${property.propertyTitle}' (${disputeId}: ${effectiveTitle}) previously registered in your name. You may review and submit an explanation on the Disputes page.`,
             type: "ALERT",
             link: `/disputes`,
           },
@@ -131,7 +145,7 @@ export class DisputeController {
           data: {
             userId: reg.id,
             title: "⚖️ New Property Dispute Filed",
-            message: `Dispute ${disputeId} submitted on '${property.propertyTitle}' by ${req.user.fullName}. Requires registrar review.`,
+            message: `Dispute ${disputeId} submitted on '${property.propertyTitle}' (Survey #${property.surveyNumber}) by ${req.user.fullName}. Type: ${disputeType}. Requires registrar investigation.`,
             type: "WARNING",
             link: `/disputes`,
           },

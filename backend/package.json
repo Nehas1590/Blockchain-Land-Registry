@@ -13,7 +13,8 @@
     "test": "jest --detectOpenHandles --forceExit",
     "test:scenarios": "ts-node tests/scenarios_1_to_12.ts",
     "test:multibuyer": "ts-node tests/test_multi_buyer.ts",
-    "test:escrow": "ts-node tests/test_landcoin_escrow.ts"
+    "test:escrow": "ts-node tests/test_landcoin_escrow.ts",
+    "test:workflow": "ts-node tests/test_landowner_registrar_workflow.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

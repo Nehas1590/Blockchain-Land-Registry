@@ -103,9 +103,16 @@ router.get("/ipfs/:cid", authenticate, async (req: AuthenticatedRequest, res: Re
     }
 
     const fileData = await ipfsService.retrieveFile(cid);
+    const isDownload = req.query.download === "true" || req.query.download === "1";
+    const disposition = isDownload ? "attachment" : "inline";
+    const targetFilename = fileData.filename || documentRecord.fileName || `${cid}.pdf`;
+    const targetMime =
+      fileData.mimeType && fileData.mimeType !== "application/octet-stream"
+        ? fileData.mimeType
+        : documentRecord.mimeType || "application/pdf";
 
-    res.setHeader("Content-Type", fileData.mimeType);
-    res.setHeader("Content-Disposition", `inline; filename="${fileData.filename}"`);
+    res.setHeader("Content-Type", targetMime);
+    res.setHeader("Content-Disposition", `${disposition}; filename="${targetFilename}"`);
     res.send(fileData.buffer);
   } catch (err: any) {
     res.status(404).json({ success: false, message: err.message });

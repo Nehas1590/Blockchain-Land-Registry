@@ -24,6 +24,7 @@ import { TransactionHistoryPage } from "./pages/TransactionHistoryPage";
 import { FraudDashboardPage } from "./pages/FraudDashboardPage";
 import { FraudAlertDetailsPage } from "./pages/FraudAlertDetailsPage";
 import { RegistrarReviewPage } from "./pages/RegistrarReviewPage";
+import { ApplicationDetailsPage } from "./pages/ApplicationDetailsPage";
 import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { BlockchainExplorerPage } from "./pages/BlockchainExplorerPage";
 import { ReportsReceiptsPage } from "./pages/ReportsReceiptsPage";
@@ -85,17 +86,33 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isPublicPage = ["/", "/login", "/register"].includes(location.pathname);
   const showSidebar = user && !isPublicPage;
   const isLoginPage = location.pathname === "/login";
+  const isFullScreenDashboard =
+    location.pathname === "/dashboard" &&
+    user &&
+    (user.role === UserRole.LANDOWNER || user.role === UserRole.REGISTRAR);
 
   return (
-    <div className={`min-h-screen flex flex-col ${isLoginPage ? "bg-[#F9F8F5]" : "bg-slate-50"}`}>
+    <div
+      className={`min-h-screen flex flex-col ${isLoginPage ? "bg-[#F9F8F5]" : "bg-slate-50"} ${
+        isFullScreenDashboard ? "h-screen overflow-hidden" : ""
+      }`}
+    >
       <Navbar />
-      <div className="flex-1 flex">
+      <div className={`flex-1 flex ${isFullScreenDashboard ? "overflow-hidden" : ""}`}>
         {showSidebar && <Sidebar />}
-        <main className={`flex-1 ${isLoginPage ? "p-0 max-w-none w-full" : "p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full"}`}>
+        <main
+          className={`flex-1 ${
+            isLoginPage
+              ? "p-0 max-w-none w-full"
+              : isFullScreenDashboard
+              ? "p-3 sm:p-4 max-w-none w-full overflow-hidden flex flex-col min-h-0"
+              : "p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full"
+          }`}
+        >
           {children}
         </main>
       </div>
-      {!isLoginPage && <Footer />}
+      {!isLoginPage && !isFullScreenDashboard && <Footer />}
     </div>
   );
 };
@@ -226,8 +243,8 @@ export function App() {
             <Route
               path="/applications/:id"
               element={
-                <ProtectedRoute allowedRoles={[UserRole.REGISTRAR, UserRole.ADMIN]}>
-                  <RegistrarReviewPage />
+                <ProtectedRoute allowedRoles={[UserRole.LANDOWNER, UserRole.REGISTRAR, UserRole.ADMIN]}>
+                  <ApplicationDetailsPage />
                 </ProtectedRoute>
               }
             />

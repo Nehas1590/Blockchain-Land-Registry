@@ -27,6 +27,7 @@ export class PropertyController {
         state = "Karnataka",
         district,
         taluk,
+        hobli,
         village,
         surveyNumber,
         subdivisionNumber,
@@ -52,51 +53,158 @@ export class PropertyController {
       const effectiveState = (state && String(state).trim()) ? String(state).trim() : "Karnataka";
       const effectiveAreaUnit = (areaUnit && String(areaUnit).trim()) ? String(areaUnit).trim() : "Acres";
       const effectivePropertyType = (propertyType && String(propertyType).trim()) ? String(propertyType).trim() : "Agricultural";
+      const effectiveVillage =
+        hobli && !String(village).toLowerCase().includes(String(hobli).toLowerCase())
+          ? `${village} (${hobli} Hobli)`
+          : village;
+      const effectiveLocationDesc = locationDesc
+        ? hobli && !String(locationDesc).toLowerCase().includes(String(hobli).toLowerCase())
+          ? `${locationDesc} | Hobli: ${hobli}`
+          : locationDesc
+        : hobli
+        ? `Hobli: ${hobli}`
+        : "Surveyed land parcel";
 
       // Resolve targeted applicant / landowner
       let targetApplicantId = req.user.id;
+      let targetApplicantName = req.user.fullName || "";
       if (ownerId) {
         const designatedOwner = await prisma.user.findUnique({
           where: { id: ownerId },
         });
         if (designatedOwner) {
           targetApplicantId = designatedOwner.id;
+          targetApplicantName = designatedOwner.fullName;
         }
       }
 
-      const files = req.files as Express.Multer.File[] | undefined;
-      const file = (files && files.length > 0) ? files[0] : (req.file as Express.Multer.File | undefined);
+      const rawFiles = (req.files as Express.Multer.File[]) || (req.file ? [req.file] : []);
 
-      if (!file) {
+      if (!rawFiles || rawFiles.length === 0) {
         res.status(400).json({
           success: false,
-          message: "At least one supporting property document (Official Land Deed PDF) is required.",
+          message: "At least one supporting property document (RTC/Pahani, Registered Sale Deed, Encumbrance Certificate, or Vamshavruksha) is required.",
         });
         return;
       }
 
-      // Step 0: Karnataka Land Document Format Recognition & Structural Validation
-      const validation = await ocrService.validateDocument(
-        file.buffer,
-        file.mimetype,
-        file.originalname,
-        documentType
-      );
+      // Parse document types / categories for multiple files
+      let parsedDocTypes: string[] = [];
+      if (req.body.documentTypes) {
+        try {
+          parsedDocTypes =
+            typeof req.body.documentTypes === "string"
+              ? JSON.parse(req.body.documentTypes)
+              : req.body.documentTypes;
+        } catch (e) {
+          parsedDocTypes = [String(req.body.documentTypes)];
+        }
+      }
 
-      // Enforce strict rejection of unrelated documents or document type mismatches
-      if (validation.status === "REJECTED_UNRELATED" || validation.status === "FORMAT_MISMATCH_REJECTED") {
-        res.status(400).json({
-          success: false,
-          message: validation.rejectionReason || validation.summary,
+      // Process and validate each document individually
+      const uploadedDocRecords: any[] = [];
+      const validatedDocsForConsistency: any[] = [];
+      const individualValidations: any[] = [];
+
+      for (let i = 0; i < rawFiles.length; i++) {
+        const file = rawFiles[i];
+
+        // Match document type by fieldname, indexed array, or fallback
+        let fileDocType = parsedDocTypes[i] || req.body[`documentType_${i}`];
+        if (!fileDocType) {
+          if (file.fieldname === "rtc" || file.fieldname === "rtcDoc") fileDocType = "RTC_PAHANI";
+          else if (
+            file.fieldname === "saleDeed" ||
+            file.fieldname === "deed" ||
+            file.fieldname === "deedDoc"
+          )
+            fileDocType = "SALE_DEED";
+          else if (file.fieldname === "vamshavruksha" || file.fieldname === "vamshaDoc")
+            fileDocType = "VAMSHAVRUKSHA";
+          else if (
+            file.fieldname === "encumbrance" ||
+            file.fieldname === "ec" ||
+            file.fieldname === "ecDoc"
+          )
+            fileDocType = "ENCUMBRANCE_CERT";
+          else fileDocType = req.body.documentType || ocrService.normalizeDocumentType(file.originalname);
+        }
+
+        const category = ocrService.normalizeDocumentType(fileDocType);
+
+        // Step 0: Karnataka Land Document Format Recognition & Structural Validation
+        const validation = await ocrService.validateDocument(
+          file.buffer,
+          file.mimetype,
+          file.originalname,
+          category
+        );
+
+        // Enforce strict rejection of unrelated documents, non-conforming formats (e.g. ordinary sale agreement or generic certificate), or document type mismatches
+        if (
+          validation.status === "REJECTED_UNRELATED" ||
+          validation.status === "FORMAT_MISMATCH_REJECTED" ||
+          validation.status === "REJECTED_NON_CONFORMING"
+        ) {
+          res.status(400).json({
+            success: false,
+            message: `Document '${file.originalname}' (${validation.selectedTypeLabel}) rejected: ${validation.rejectionReason || validation.summary}`,
+            validation,
+            rejectedFileName: file.originalname,
+          });
+          return;
+        }
+
+        // Step 1: Upload document to IPFS and calculate SHA-256 hash
+        const ipfsResult = await ipfsService.uploadFile(file.buffer, file.originalname, file.mimetype);
+
+        uploadedDocRecords.push({
+          documentType: validation.detectedType !== "UNRELATED" ? validation.detectedType : category,
+          fileName: file.originalname,
+          mimeType: file.mimetype,
+          fileSize: ipfsResult.fileSize,
+          sha256Hash: ipfsResult.sha256Hash,
+          ipfsCID: ipfsResult.cid,
+          ipfsGatewayUrl: ipfsResult.gatewayUrl,
+          ipfsProvider: ipfsResult.provider,
+          isVerified: validation.status === "FORMAT_VALIDATED",
+          verificationNotes: JSON.stringify(validation),
+        });
+
+        validatedDocsForConsistency.push({
+          fileName: file.originalname,
+          selectedType: category,
+          detectedType: validation.detectedType,
+          extractedFields: validation.extractedFields,
           validation,
         });
-        return;
+
+        individualValidations.push(validation);
       }
 
-      // Step 1: Upload document to IPFS and calculate SHA-256 hash
-      const ipfsResult = await ipfsService.uploadFile(file.buffer, file.originalname, file.mimetype);
+      // Step 2: Cross-Document Consistency Check
+      const crossConsistency = ocrService.verifyCrossDocumentConsistency(
+        validatedDocsForConsistency,
+        {
+          surveyNumber,
+          village,
+          taluk,
+          district,
+          ownerName: targetApplicantName,
+        }
+      );
 
-      // Step 2: Normalize jurisdiction key
+      // Check if any RTC document has a genuine Bhoomi digital signature
+      const hasBhoomiDigitalSig = validatedDocsForConsistency.some(
+        (d) =>
+          d.selectedType === "RTC_PAHANI" &&
+          (d.extractedFields["Bhoomi Digital Signature"] || d.extractedFields["Bhoomi Land ID"])
+      );
+      const govStatus = hasBhoomiDigitalSig
+        ? "DIGITALLY_SIGNED_BHOOMI"
+        : "PENDING_REGISTRAR_VERIFICATION";
+
+      // Step 3: Normalize jurisdiction key
       const jurisdictionKey = normalizeJurisdictionKey({
         state: effectiveState,
         district,
@@ -106,7 +214,8 @@ export class PropertyController {
         subdivisionNumber,
       });
 
-      // Step 3: Run Fraud & Duplicate Screening
+      // Step 4: Run Fraud & Duplicate Screening across all document hashes
+      const allDocHashes = uploadedDocRecords.map((d) => d.sha256Hash);
       const screening = await fraudService.screenRegistrationApplication({
         applicantId: targetApplicantId,
         state: effectiveState,
@@ -115,12 +224,12 @@ export class PropertyController {
         village,
         surveyNumber,
         subdivisionNumber,
-        documentHashes: [ipfsResult.sha256Hash],
+        documentHashes: allDocHashes,
       });
 
       const applicationId = generateApplicationId(effectiveState);
 
-      // Step 4: Create Registration Application record in Database
+      // Step 5: Create Registration Application record in Database with ALL documents
       const application = await prisma.registrationApplication.create({
         data: {
           applicationId,
@@ -130,35 +239,32 @@ export class PropertyController {
           state: effectiveState,
           district,
           taluk,
-          village,
+          village: effectiveVillage,
           surveyNumber,
           subdivisionNumber: subdivisionNumber || null,
           area: parseFloat(area),
           areaUnit: effectiveAreaUnit,
           propertyType: effectivePropertyType,
-          locationDesc,
+          locationDesc: effectiveLocationDesc,
           askingPrice: askingPrice ? parseFloat(askingPrice) : null,
           isListedForSale: Boolean(isListedForSale === true || isListedForSale === "true" || isListedForSale === 1 || isListedForSale === "1"),
           previousRegistrationRef: previousRegistrationRef || null,
-          status: screening.riskLevel === FraudRiskLevel.CRITICAL_CONFLICT ? "UNDER_INVESTIGATION" : "PENDING_REVIEW",
+          status: screening.riskLevel === FraudRiskLevel.CRITICAL_CONFLICT ? "UNDER_INVESTIGATION" : "PENDING_VERIFICATION",
           fraudRiskLevel: screening.riskLevel,
           fraudRiskScore: screening.riskScore,
           duplicateStatus: screening.duplicateStatus,
           conflictDetails: screening.reasons.length > 0 ? screening.reasons.join(" | ") : null,
-          bhoomiVerificationDetails: JSON.stringify(validation),
+          governmentVerificationStatus: govStatus,
+          bhoomiVerificationDetails: JSON.stringify({
+            crossDocumentConsistency: crossConsistency,
+            documentCount: uploadedDocRecords.length,
+            overallFormatStatus: crossConsistency.overallStatus,
+            primaryValidation: individualValidations[0],
+            validations: individualValidations,
+            hobli: hobli || null,
+          }),
           documents: {
-            create: {
-              documentType: validation.detectedType !== "UNRELATED" ? validation.detectedType : documentType,
-              fileName: file.originalname,
-              mimeType: file.mimetype,
-              fileSize: ipfsResult.fileSize,
-              sha256Hash: ipfsResult.sha256Hash,
-              ipfsCID: ipfsResult.cid,
-              ipfsGatewayUrl: ipfsResult.gatewayUrl,
-              ipfsProvider: ipfsResult.provider,
-              isVerified: validation.status === "FORMAT_VALIDATED",
-              verificationNotes: JSON.stringify(validation),
-            },
+            create: uploadedDocRecords,
           },
         },
         include: {
@@ -190,7 +296,7 @@ export class PropertyController {
         affectedRecordId: application.id,
         reason: `Application ${applicationId} submitted for key ${jurisdictionKey}. Risk: ${screening.riskLevel}`,
       });
-      // Notify all active registrars about the new application
+      // Notify all active registrars about the new application with complete document set
       const registrars = await prisma.user.findMany({
         where: {
           role: UserRole.REGISTRAR,
@@ -201,23 +307,42 @@ export class PropertyController {
         },
       });
 
+      const submissionDateStr = new Date().toLocaleDateString("en-IN", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+      const landownerName = targetApplicantName || req.user.fullName || "Landowner";
+      const notifLink = `/registrar-review?appId=${application.id}`;
+
       for (const registrar of registrars) {
-        await prisma.notification.create({
-          data: {
+        // Prevent duplicate notifications for this registrar and application
+        const existingNotif = await prisma.notification.findFirst({
+          where: {
             userId: registrar.id,
-            title: "New Land Registration Application",
-            message: `A new land registration application (${application.applicationId}) has been submitted and requires your review.`,
-            type: "INFO",
-            link: `/registrar-review?appId=${application.id}`,
+            link: notifLink,
           },
         });
+
+        if (!existingNotif) {
+          await prisma.notification.create({
+            data: {
+              userId: registrar.id,
+              title: "New Land Registration Application",
+              message: `New Land Registration Application | Landowner: ${landownerName} | Application ID: ${application.applicationId} | Survey No: ${surveyNumber}${subdivisionNumber ? `/${subdivisionNumber}` : ""} | Submission Date: ${submissionDateStr}.`,
+              type: crossConsistency.overallStatus === "FORMAT_VALIDATED" ? "INFO" : "WARNING",
+              link: notifLink,
+            },
+          });
+        }
       }
+
       res.status(201).json({
         success: true,
         message:
-          validation.status === "FORMAT_VALIDATED"
-            ? `Land registration application submitted. Document format structurally validated (${validation.matchScore}% match) and routed for Registrar review.`
-            : `Land registration application submitted. Document marked 'Manual Verification Required' and routed for Registrar review.`,
+          crossConsistency.overallStatus === "FORMAT_VALIDATED"
+            ? `Land registration application submitted. ${uploadedDocRecords.length} supporting documents format validated and cross-consistency verified. Routed for Registrar review.`
+            : `Land registration application submitted with ${uploadedDocRecords.length} documents. Flagged for Sub-Registrar visual verification.`,
         application: {
           id: application.id,
           applicationId: application.applicationId,
@@ -227,10 +352,21 @@ export class PropertyController {
           fraudRiskScore: application.fraudRiskScore,
           duplicateStatus: application.duplicateStatus,
           conflictDetails: application.conflictDetails,
-          documentCID: ipfsResult.cid,
-          documentHash: ipfsResult.sha256Hash,
+          governmentVerificationStatus: application.governmentVerificationStatus,
+          documentCID: uploadedDocRecords[0]?.ipfsCID,
+          documentHash: uploadedDocRecords[0]?.sha256Hash,
+          documents: uploadedDocRecords.map((d) => ({
+            documentType: d.documentType,
+            fileName: d.fileName,
+            fileSize: d.fileSize,
+            ipfsCID: d.ipfsCID,
+            ipfsGatewayUrl: d.ipfsGatewayUrl,
+            sha256Hash: d.sha256Hash,
+            isVerified: d.isVerified,
+          })),
           submittedAt: application.submittedAt,
-          documentValidation: validation,
+          documentValidation: individualValidations[0],
+          crossDocumentConsistency: crossConsistency,
         },
       });
     } catch (err: any) {
@@ -260,7 +396,13 @@ export class PropertyController {
       const { status, applicantId } = req.query;
 
       const where: any = {};
-      if (status) where.status = status as string;
+      if (status) {
+        if (status === "PENDING_VERIFICATION" || status === "PENDING_REVIEW") {
+          where.status = { in: ["PENDING_VERIFICATION", "PENDING_REVIEW"] };
+        } else {
+          where.status = status as string;
+        }
+      }
 
       // If applicant is LANDOWNER, strictly enforce their own applications only
       if (req.user.role === UserRole.LANDOWNER) {
@@ -358,8 +500,13 @@ export class PropertyController {
       const { id } = req.params;
       const { decision, reason, verifiedSurveyRecord = true, verifiedDeedMatch = true } = req.body;
 
-      if (!decision || !reason) {
-        res.status(400).json({ success: false, message: "Decision (APPROVED/REJECTED) and reason are required." });
+      if (!decision) {
+        res.status(400).json({ success: false, message: "Decision (APPROVED/REJECTED) is required." });
+        return;
+      }
+
+      if (decision === "REJECTED" && (!reason || !reason.trim())) {
+        res.status(400).json({ success: false, message: "A specific rejection reason is required to reject an application." });
         return;
       }
 
@@ -519,9 +666,9 @@ export class PropertyController {
             data: {
               userId: app.applicantId,
               title: "Land Registration Application Approved",
-              message: `Your land registration application (${app.applicationId}) has been approved. Property ID: ${property.id}. Blockchain Tx: ${txHash?.slice(0, 16)}...`,
+              message: `Your land registration application has been approved successfully. Application ID: ${app.applicationId}. Property ID: ${property.id}. Survey No: ${property.surveyNumber}/${property.subdivisionNumber || "00"} in ${property.village}, ${property.district}. Blockchain Tx: ${txHash?.slice(0, 16)}...`,
               type: "SUCCESS",
-              link: `/properties/${property.id}`,
+              link: `/applications/${app.id}`,
             },
           });
 
@@ -535,8 +682,8 @@ export class PropertyController {
             await tx.notification.create({
               data: {
                 userId: buyer.id,
-                title: "🏡 New Property Registered on Blockchain",
-                message: `New verified property '${property.propertyTitle}' (Survey #${property.surveyNumber}, ${property.area} ${property.areaUnit} in ${property.village}) is now registered on Bhoomi and open for purchase inquiries!`,
+                title: "New Land Registered",
+                message: `New Land Registered: ${property.propertyTitle} (${property.area} ${property.areaUnit}) | Survey No: ${property.surveyNumber}/${property.subdivisionNumber || "00"} | Village: ${property.village}, District: ${property.district} | Owner: ${app.applicant.fullName}. Verified on Bhoomi & Blockchain.`,
                 type: "INFO",
                 link: `/properties/${property.id}`,
               },
@@ -588,10 +735,10 @@ export class PropertyController {
         await prisma.notification.create({
           data: {
             userId: app.applicantId,
-            title: `Application ${decision === "FLAGGED_FOR_INVESTIGATION" ? "Flagged for Investigation" : "Rejected"}`,
-            message: `Application ${app.applicationId} decision: ${decision}. Reason: ${reason}`,
+            title: decision === "FLAGGED_FOR_INVESTIGATION" ? "Application Flagged for Investigation" : "Land Registration Application Rejected",
+            message: `Your land registration application (${app.applicationId}) for Survey No. ${app.surveyNumber} has been ${decision === "FLAGGED_FOR_INVESTIGATION" ? "flagged for investigation" : "rejected by the Registrar"}. Reason: ${reason.trim()}`,
             type: "WARNING",
-            link: `/registrar-review?appId=${app.id}`,
+            link: `/applications/${app.id}`,
           },
         });
 
@@ -629,6 +776,12 @@ export class PropertyController {
         where: { registeredOwnerId: req.user.id },
         include: {
           documents: true,
+          disputes: {
+            include: {
+              complainant: { select: { id: true, fullName: true, email: true } },
+            },
+            orderBy: { createdAt: "desc" },
+          },
           ownershipRecords: { orderBy: { recordedAt: "desc" }, take: 1 },
           transferRequests: {
             where: {
@@ -742,6 +895,12 @@ export class PropertyController {
           registeredOwner: { select: { id: true, fullName: true, email: true, walletAddress: true, phone: true } },
           previousOwner: { select: { id: true, fullName: true, email: true, walletAddress: true } },
           documents: true,
+          disputes: {
+            include: {
+              complainant: { select: { id: true, fullName: true, email: true } },
+            },
+            orderBy: { createdAt: "desc" },
+          },
           ownershipRecords: {
             orderBy: { recordedAt: "desc" },
           },
@@ -899,29 +1058,54 @@ export class PropertyController {
   }
 
   /**
-   * Standalone pre-flight document format validation & OCR analysis
+   * Standalone pre-flight document format validation & OCR analysis (supports single or multi-document bundle)
    */
   async validateDocumentStandalone(req: AuthenticatedRequest, res: Response): Promise<void> {
     try {
-      const files = req.files as Express.Multer.File[] | undefined;
-      const file = files && files.length > 0 ? files[0] : (req.file as Express.Multer.File | undefined);
+      const rawFiles = (req.files as Express.Multer.File[]) || (req.file ? [req.file] : []);
 
-      if (!file) {
+      if (!rawFiles || rawFiles.length === 0) {
         res.status(400).json({ success: false, message: "No document file provided for validation." });
         return;
       }
 
-      const documentType = req.body.documentType || req.query.documentType;
-      const validation = await ocrService.validateDocument(
-        file.buffer,
-        file.mimetype,
-        file.originalname,
-        documentType
-      );
+      if (rawFiles.length === 1) {
+        const file = rawFiles[0];
+        const documentType = req.body.documentType || req.query.documentType;
+        const validation = await ocrService.validateDocument(
+          file.buffer,
+          file.mimetype,
+          file.originalname,
+          documentType
+        );
+
+        res.json({
+          success: validation.isValidFormat,
+          validation,
+        });
+        return;
+      }
+
+      // Multi-document bundle validation
+      const docsToValidate = rawFiles.map((file, idx) => ({
+        buffer: file.buffer,
+        mimetype: file.mimetype,
+        originalname: file.originalname,
+        category: req.body[`documentType_${idx}`] || req.body.documentType,
+      }));
+
+      const bundleResult = await ocrService.validateDocumentBundle(docsToValidate, {
+        surveyNumber: req.body.surveyNumber as string,
+        village: req.body.village as string,
+        taluk: req.body.taluk as string,
+        district: req.body.district as string,
+        ownerName: req.body.ownerName as string,
+      });
 
       res.json({
-        success: validation.isValidFormat,
-        validation,
+        success: bundleResult.allValid,
+        bundleResult,
+        validation: bundleResult.documents[0]?.validation,
       });
     } catch (err: any) {
       res.status(500).json({ success: false, message: err.message });

@@ -1,4 +1,5 @@
 import { Response } from "express";
+import bcrypt from "bcryptjs";
 import prisma from "../utils/prisma";
 import { AuthenticatedRequest, UserRole } from "../types";
 import { auditService } from "../services/audit.service";
@@ -143,6 +144,70 @@ export class AdminController {
       });
 
       res.json({ success: true, count: users.length, users });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  /**
+   * Create new Landowner, Buyer, Registrar, or Admin (Admin only)
+   */
+  async createUser(req: AuthenticatedRequest, res: Response): Promise<void> {
+    try {
+      const { fullName, email, password, role, phone, jurisdiction, walletAddress } = req.body;
+
+      if (!fullName || !email || !password || !role) {
+        res.status(400).json({ success: false, message: "fullName, email, password, and role are required." });
+        return;
+      }
+
+      const existing = await prisma.user.findUnique({ where: { email } });
+      if (existing) {
+        res.status(409).json({ success: false, message: "User with this email already exists." });
+        return;
+      }
+
+      const passwordHash = await bcrypt.hash(password, 10);
+      const generatedWallet =
+        walletAddress ||
+        "0x" + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+
+      const user = await prisma.user.create({
+        data: {
+          fullName,
+          email,
+          passwordHash,
+          role,
+          phone: phone || null,
+          jurisdiction: jurisdiction || "Karnataka",
+          walletAddress: generatedWallet,
+          isActive: true,
+          isVerified: true,
+          landCoinBalance: role === UserRole.LANDOWNER ? 25000000 : 15000000,
+        },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          role: true,
+          walletAddress: true,
+          phone: true,
+          jurisdiction: true,
+          isActive: true,
+          createdAt: true,
+        },
+      });
+
+      await auditService.recordAudit({
+        actorId: req.user!.id,
+        actorRole: req.user!.role,
+        action: "USER_CREATED_BY_ADMIN",
+        affectedRecordType: "User",
+        affectedRecordId: user.id,
+        reason: `Admin created ${role} user: ${user.fullName} (${user.email})`,
+      });
+
+      res.status(201).json({ success: true, message: `New ${role} created successfully.`, user });
     } catch (err: any) {
       res.status(500).json({ success: false, message: err.message });
     }

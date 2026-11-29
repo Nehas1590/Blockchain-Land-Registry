@@ -3,17 +3,22 @@ import { AuthenticatedRequest, UserRole } from "../types";
 import { verifyToken } from "../utils/jwt";
 
 export function authenticate(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  let token: string | undefined;
   const authHeader = req.headers.authorization;
 
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    token = authHeader.split(" ")[1];
+  } else if (req.query && typeof req.query.token === "string") {
+    token = req.query.token;
+  }
+
+  if (!token) {
     res.status(401).json({
       success: false,
-      message: "Authentication required. Please provide a valid Bearer token.",
+      message: "Authentication required. Please provide a valid Bearer token or token parameter.",
     });
     return;
   }
-
-  const token = authHeader.split(" ")[1];
 
   try {
     const payload = verifyToken(token);

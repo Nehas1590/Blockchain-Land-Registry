@@ -30,6 +30,7 @@ export interface PropertyDocument {
   ipfsGatewayUrl?: string;
   ipfsProvider: string;
   isVerified: boolean;
+  verificationNotes?: string;
   uploadedAt: string;
 }
 
@@ -99,6 +100,7 @@ export interface Property {
   ownershipRecords?: OwnershipRecord[];
   fraudAlerts?: FraudAlert[];
   transferRequests?: OwnershipTransferRequest[];
+  disputes?: any[];
 }
 
 export interface RegistrationApplication {
@@ -132,9 +134,11 @@ export interface RegistrationApplication {
   askingPrice?: number | null;
   isListedForSale?: boolean;
   previousRegistrationRef?: string;
-  status: "PENDING_REVIEW" | "UNDER_INVESTIGATION" | "APPROVED" | "REJECTED";
+  status: "PENDING_VERIFICATION" | "PENDING_REVIEW" | "UNDER_INVESTIGATION" | "APPROVED" | "REJECTED";
   rejectionReason?: string;
   registrarNotes?: string;
+  governmentVerificationStatus?: string;
+  bhoomiVerificationDetails?: string;
   fraudRiskLevel: "LOW_RISK" | "MEDIUM_RISK" | "HIGH_RISK" | "CRITICAL_CONFLICT";
   fraudRiskScore: number;
   duplicateStatus: "NO_CONFLICT_FOUND" | "POSSIBLE_DUPLICATE" | "CONFIRMED_SYSTEM_RECORD_CONFLICT" | "MANUAL_REVIEW_REQUIRED";

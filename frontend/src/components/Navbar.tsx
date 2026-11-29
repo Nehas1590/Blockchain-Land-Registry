@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { notificationApi } from "../services/api";
@@ -36,21 +36,85 @@ export const Navbar: React.FC = () => {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const notificationDropdownRef = useRef<HTMLDivElement>(null);
+
+  const fetchNotifications = () => {
+    if (!user) return;
+    notificationApi
+      .getMyNotifications()
+      .then((res) => {
+        setNotifications(res.data.notifications || []);
+        setUnreadCount(res.data.unreadCount || 0);
+      })
+      .catch(() => {});
+  };
 
   useEffect(() => {
     if (user) {
-      notificationApi
-        .getMyNotifications()
-        .then((res) => {
-          setNotifications(res.data.notifications || []);
-          setUnreadCount(res.data.unreadCount || 0);
-        })
-        .catch(() => {});
+      fetchNotifications();
+      // Poll every 15 seconds to automatically receive new notifications
+      const interval = setInterval(fetchNotifications, 15000);
+      return () => clearInterval(interval);
     } else {
       setNotifications([]);
       setUnreadCount(0);
     }
   }, [user]);
+
+  // Click outside and Escape key handling for notification dropdown
+  useEffect(() => {
+    if (!notificationsOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        notificationDropdownRef.current &&
+        !notificationDropdownRef.current.contains(event.target as Node)
+      ) {
+        setNotificationsOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setNotificationsOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [notificationsOpen]);
+
+  const handleNotificationClick = async (n: Notification) => {
+    if (!n.isRead) {
+      setNotifications((prev) =>
+        prev.map((item) => (item.id === n.id ? { ...item, isRead: true } : item))
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+      try {
+        await notificationApi.markAsRead(n.id);
+      } catch (err) {
+        console.warn("Could not mark notification as read:", err);
+      }
+    }
+    setNotificationsOpen(false);
+    if (n.link) {
+      navigate(n.link);
+    }
+  };
+
+  const handleMarkAllAsRead = async () => {
+    setNotifications((prev) => prev.map((item) => ({ ...item, isRead: true })));
+    setUnreadCount(0);
+    try {
+      await notificationApi.markAllAsRead();
+    } catch (err) {
+      console.warn("Could not mark all notifications as read:", err);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
@@ -220,11 +284,19 @@ export const Navbar: React.FC = () => {
                 </Link>
 
                 {/* Notification Bell */}
-                <div className="relative">
+                <div className="relative" ref={notificationDropdownRef}>
                   <button
-                    onClick={() => setNotificationsOpen(!notificationsOpen)}
+                    type="button"
+                    onClick={() => {
+                      setNotificationsOpen((prev) => {
+                        if (!prev) fetchNotifications();
+                        return !prev;
+                      });
+                    }}
                     className="p-2 text-slate-600 hover:text-sky-700 rounded-lg hover:bg-slate-100 transition-colors relative"
                     title="Notifications"
+                    aria-label="Toggle notifications dropdown"
+                    aria-expanded={notificationsOpen}
                   >
                     <Bell className="w-5 h-5" />
                     {unreadCount > 0 && (
@@ -235,18 +307,37 @@ export const Navbar: React.FC = () => {
                   </button>
 
                   {notificationsOpen && (
-                    <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white border border-slate-200 shadow-2xl py-2 z-50 text-xs animate-in fade-in zoom-in-95">
+                    <div
+                      className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white border border-slate-200 shadow-2xl py-2 z-50 text-xs animate-in fade-in zoom-in-95"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between">
                         <span className="font-bold text-slate-800 text-sm flex items-center gap-1.5">
                           <Bell className="w-4 h-4 text-sky-600" /> Notifications
+                          {unreadCount > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-sky-100 text-sky-700 font-bold text-[10px]">
+                              {unreadCount} new
+                            </span>
+                          )}
                         </span>
-                        <Link
-                          to="/notifications"
-                          onClick={() => setNotificationsOpen(false)}
-                          className="text-sky-600 hover:text-sky-800 font-semibold text-[11px]"
-                        >
-                          View All
-                        </Link>
+                        <div className="flex items-center gap-3">
+                          {unreadCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleMarkAllAsRead}
+                              className="text-slate-500 hover:text-sky-700 text-[11px] font-medium transition-colors"
+                            >
+                              Mark all read
+                            </button>
+                          )}
+                          <Link
+                            to="/notifications"
+                            onClick={() => setNotificationsOpen(false)}
+                            className="text-sky-600 hover:text-sky-800 font-semibold text-[11px]"
+                          >
+                            View All
+                          </Link>
+                        </div>
                       </div>
 
                       <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
@@ -255,19 +346,33 @@ export const Navbar: React.FC = () => {
                             No notifications yet
                           </div>
                         ) : (
-                          notifications.slice(0, 4).map((n) => (
+                          notifications.slice(0, 5).map((n) => (
                             <div
                               key={n.id}
-                              className={`p-3 hover:bg-slate-50 transition-colors ${
-                                !n.isRead ? "bg-sky-50/50" : ""
+                              onClick={() => handleNotificationClick(n)}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  handleNotificationClick(n);
+                                }
+                              }}
+                              className={`p-3 text-left w-full hover:bg-slate-50 cursor-pointer transition-colors block ${
+                                !n.isRead ? "bg-sky-50/60 font-medium" : ""
                               }`}
                             >
                               <div className="flex items-start gap-2.5">
-                                <span className="text-base shrink-0">
+                                <span className="text-base shrink-0 pt-0.5">
                                   {n.type === "ALERT" ? "🚨" : n.type === "WARNING" ? "⚠️" : n.type === "SUCCESS" ? "✅" : "ℹ️"}
                                 </span>
                                 <div className="space-y-0.5 truncate flex-1">
-                                  <div className="font-bold text-slate-800 truncate">{n.title}</div>
+                                  <div className="flex items-center justify-between gap-1">
+                                    <div className="font-bold text-slate-800 truncate">{n.title}</div>
+                                    {!n.isRead && (
+                                      <span className="w-2 h-2 rounded-full bg-sky-600 shrink-0" title="Unread" />
+                                    )}
+                                  </div>
                                   <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">
                                     {n.message}
                                   </p>
